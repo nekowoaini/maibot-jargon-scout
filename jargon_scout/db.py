@@ -122,6 +122,34 @@ class JargonDB:
             finally:
                 conn.close()
 
+    def upsert_cache_many(self, items, source: str = "") -> None:
+        """批量写入词条（词库同步用），单事务。items: [(term, meaning)]"""
+        now = int(time.time())
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.executemany(
+                    "INSERT INTO jargon_cache(term, meaning, source, created_at, hit_count) "
+                    "VALUES(?,?,?,?,0) ON CONFLICT(term) DO UPDATE SET meaning=excluded.meaning, "
+                    "source=excluded.source",
+                    [(t.strip(), m.strip(), source, now) for t, m in items],
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def terms_with_source(self, source: str) -> dict:
+        """返回指定来源的全部词条 {term: meaning}（词库同步用）。"""
+        with _lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    "SELECT term, meaning FROM jargon_cache WHERE source=?", (source,)
+                ).fetchall()
+                return {r["term"]: r["meaning"] for r in rows}
+            finally:
+                conn.close()
+
     def record_miss(self, term: str) -> int:
         """记录未命中，返回累计次数。"""
         now = int(time.time())

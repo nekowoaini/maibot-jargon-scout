@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import Iterable, List, Optional
 
 
 # 常见但 LLM 容易理解错的网络梗词/缩写种子（小写匹配）
@@ -41,11 +41,22 @@ _STOP_WORDS: set[str] = {
 }
 
 
-def extract_candidates(text: str, max_count: int = 3) -> List[str]:
-    """从消息文本里抽取最多 max_count 个候选词。"""
+def extract_candidates(
+    text: str,
+    max_count: int = 3,
+    extra_seeds: Optional[Iterable[str]] = None,
+) -> List[str]:
+    """从消息文本里抽取最多 max_count 个候选词。
+
+    extra_seeds: 外部词库同步来的扩充种子（与内置词表同等参与匹配）。
+    """
     text = text.strip()
     if not text:
         return []
+
+    seeds = _KNOWN_JARGON_SEEDS
+    if extra_seeds:
+        seeds = seeds | {s for s in extra_seeds if s and 2 <= len(s) <= 10}
 
     seen: set[str] = set()
     results: List[str] = []
@@ -59,9 +70,9 @@ def extract_candidates(text: str, max_count: int = 3) -> List[str]:
         results.append(w)
         return True
 
-    # 1. 固定词表快速命中（原始大小写）
+    # 1. 固定词表 + 外部同步词表快速命中（原始大小写）
     text_lower = text.lower()
-    for seed in _KNOWN_JARGON_SEEDS:
+    for seed in seeds:
         if seed in text_lower:
             idx = text_lower.find(seed)
             add(text[idx: idx + len(seed)])

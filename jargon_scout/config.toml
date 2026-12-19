@@ -22,3 +22,17 @@ use_host_web_search = true
 [inject]
 # 注入 Context Items 时用 system 角色还是 user 角色（建议 system 更权威）
 item_role = "system"
+
+[sync]
+# 自动同步外部梗词库（chinese-meme-dict，1万+ 词条，CC BY 4.0）
+# 同步结果进自动词库，命中直接用、不联网搜索
+enabled = true
+# 同步间隔（小时）
+interval_hours = 24
+# 最多同步词条数
+max_terms = 15000
+# 词源 URL 列表，按顺序尝试，任一成功即用
+sources = [
+    "https://cdn.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
+    "https://raw.githubusercontent.com/re-skylar/chinese-meme-dict/main/data/memes.json",
+]

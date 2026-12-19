@@ -1,0 +1,63 @@
+"""外部词库同步的离线测试（不依赖 maibot_sdk）。"""
+
+import tempfile
+from pathlib import Path
+
+from db import JargonDB
+from extractor import extract_candidates
+from lexicon_sync import SYNC_SOURCE, _valid_term, merge_into_db
+
+
+def test_valid_term():
+    assert _valid_term("蚌埠住了")
+    assert _valid_term("yyds")
+    assert not _valid_term("(((ﾟДﾟ)))")   # 颜文字
+    assert not _valid_term("a")            # 太短
+    assert not _valid_term("好 消 息")      # 含空白
+    assert not _valid_term("")             # 空
+
+
+def test_extract_with_extra_seeds():
+    # 裸中文梗不在内置词表里：无扩充种子时抽不到
+    text = "群里那个老登又开始整活了"
+    assert "老登" not in extract_candidates(text)
+
+    # 带上外部同步种子后能抽到
+    got = extract_candidates(text, extra_seeds={"老登", "整活"})
+    assert "老登" in got
+
+
+def test_merge_and_lookup():
+    with tempfile.TemporaryDirectory() as tmp:
+        db = JargonDB(Path(tmp) / "test.db")
+        pairs = [("老登", "对年长男性的戏谑称呼"), ("包的", "表示肯定，=肯定的/必须的")]
+        written, total, kept = merge_into_db(db, pairs, max_terms=100)
+        assert written == 2 and total == 2 and kept == {"老登", "包的"}
+
+        # 重复合并：无变化则不再写入
+        written2, total2, _ = merge_into_db(db, pairs, max_terms=100)
+        assert written2 == 0 and total2 == 2
+
+        # 词条可被 lookup 命中（来源为同步词库）
+        entry = db.lookup("老登")
+        assert entry is not None
+        assert entry.source == SYNC_SOURCE
+        assert "戏谑" in entry.meaning
+
+        # 释义更新会覆盖
+        pairs_new = [("老登", "新版释义")]
+        written3, total3, _ = merge_into_db(db, pairs_new, max_terms=100)
+        assert written3 == 1 and total3 == 2
+        assert "新版" in db.lookup("老登").meaning
+
+        # max_terms 截断
+        many = [(f"词条{i}", f"释义{i}") for i in range(50)]
+        _, total4, kept4 = merge_into_db(db, many, max_terms=10)
+        assert total4 == 12 and len(kept4) == 12
+
+
+if __name__ == "__main__":
+    test_valid_term()
+    test_extract_with_extra_seeds()
+    test_merge_and_lookup()
+    print("all tests passed")

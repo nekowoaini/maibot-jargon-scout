@@ -28,6 +28,7 @@ from maibot_sdk.types import ErrorPolicy, HookMode, HookOrder
 
 from .db import JargonDB
 from .extractor import extract_candidates
+from .lexicon_sync import DEFAULT_SOURCES, SYNC_SOURCE, fetch_remote_dict, merge_into_db
 from .searcher import search_term
 from .ui import WebMixin
 
@@ -79,11 +80,29 @@ class InjectConfig(PluginConfigBase):
     item_role: str = Field(default="system", description="注入角色：system（权威）或 user")
 
 
+class SyncConfig(PluginConfigBase):
+    __ui_label__ = "词库同步"
+    __ui_icon__ = "download"
+    __ui_order__ = 4
+
+    enabled: bool = Field(
+        default=True,
+        description="自动同步外部梗词库（chinese-meme-dict，1万+ 词条，CC BY 4.0），同步结果进自动词库",
+    )
+    interval_hours: int = Field(default=24, ge=1, le=168, description="同步间隔（小时）")
+    max_terms: int = Field(default=15000, ge=100, le=50000, description="最多同步词条数")
+    sources: List[str] = Field(
+        default_factory=lambda: list(DEFAULT_SOURCES),
+        description="词源 URL 列表，按顺序尝试，任一成功即用",
+    )
+
+
 class JargonScoutConfig(PluginConfigBase):
     plugin: PluginSectionConfig = Field(default_factory=PluginSectionConfig)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
     inject: InjectConfig = Field(default_factory=InjectConfig)
+    sync: SyncConfig = Field(default_factory=SyncConfig)
 
 
 # ── 插件主体 ──────────────────────────────────────────────────────────────────
@@ -100,23 +119,72 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
         self._bg_tasks: Set[asyncio.Task] = set()
         # session_id -> (是否群聊, 缓存时间)
         self._stream_cache: Dict[str, tuple[bool, float]] = {}
+        # 外部词库同步：扩充种子词表 + 后台同步任务
+        self._extra_seeds: frozenset = frozenset()
+        self._sync_task: Optional[asyncio.Task] = None
+        self._sync_notice_logged = False
 
     async def on_load(self) -> None:
         db_path = Path(self.ctx.paths.data_dir) / "jargon.db"
         self._db = JargonDB(db_path)
-        self.ctx.logger.info("梗词侦察兵已加载")
+        # 已同步过的词条直接作为扩充种子，无需等首次同步
+        self._extra_seeds = frozenset(self._db.terms_with_source(SYNC_SOURCE).keys())
+        self._start_sync_loop()
+        self.ctx.logger.info(
+            "梗词侦察兵已加载（外部词库种子 %d 条）", len(self._extra_seeds)
+        )
 
     async def on_unload(self) -> None:
         for task in list(self._bg_tasks):
             task.cancel()
         self._bg_tasks.clear()
+        if self._sync_task is not None:
+            self._sync_task.cancel()
+            self._sync_task = None
         self._db = None
 
     async def on_config_update(self, scope: str, config_data: Dict[str, Any], version: str) -> None:
-        """处理配置热重载：清空会话判定与去重缓存，让新配置立即生效。"""
+        """处理配置热重载：清空会话判定与去重缓存，重启同步循环让新配置立即生效。"""
         del scope, config_data, version
         self._stream_cache.clear()
         self._processed.clear()
+        self._start_sync_loop()
+
+    # ── 外部词库同步 ──────────────────────────────────────────────────────────
+
+    def _start_sync_loop(self) -> None:
+        if self._sync_task is not None:
+            self._sync_task.cancel()
+            self._sync_task = None
+        cfg: JargonScoutConfig = self.config  # type: ignore[assignment]
+        if not self._db or not cfg.sync.enabled:
+            return
+        self._sync_task = asyncio.create_task(self._sync_loop(cfg.sync))
+
+    async def _sync_loop(self, sync_cfg: SyncConfig) -> None:
+        """后台定期同步外部词库；失败退避 5 分钟重试，不影响主流程。"""
+        while True:
+            try:
+                pairs, notice, used_url = await asyncio.to_thread(
+                    fetch_remote_dict, sync_cfg.sources
+                )
+                written, total, kept_terms = merge_into_db(
+                    self._db, pairs, sync_cfg.max_terms
+                )
+                self._extra_seeds = frozenset(kept_terms)
+                if notice and not self._sync_notice_logged:
+                    self.ctx.logger.info("词库数据署名（CC BY 4.0）: %s", notice)
+                    self._sync_notice_logged = True
+                self.ctx.logger.info(
+                    "梗词库同步完成：新增/更新 %d 条，共 %d 条（来源：%s）",
+                    written, total, used_url,
+                )
+                await asyncio.sleep(max(1, sync_cfg.interval_hours) * 3600)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.ctx.logger.warning("梗词库同步失败，5 分钟后重试: %s", exc)
+                await asyncio.sleep(300)
 
     # ── 核心 Hook ─────────────────────────────────────────────────────────────
 
@@ -149,7 +217,11 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
         if not text:
             return {"action": "continue"}
 
-        candidates = extract_candidates(text, max_count=cfg.search.max_candidates_per_message)
+        candidates = extract_candidates(
+            text,
+            max_count=cfg.search.max_candidates_per_message,
+            extra_seeds=self._extra_seeds or None,
+        )
         if not candidates:
             return {"action": "continue"}
 
