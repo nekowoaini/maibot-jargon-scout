@@ -1,3 +1,6 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+
+# 工作日志与 AI 助手数据，永不入库
+.workbuddy/
