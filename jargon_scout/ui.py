@@ -28,14 +28,25 @@ def _ensure_schema(path: str) -> None:
 
 _LABELS = {'cache': '自动', 'manual': '手动', 'miss': '未命中', 'block': '拉黑'}
 # kind 筛选条件（cache 行的 note 列存的是来源）：同步词库 / 搜索收录 可分开筛
+# 英文值与中文标签并存：无论前端传 option 的 value 还是 label 都能正确筛选
+_CACHE_SYNC_COND = ("kind = 'cache' AND note = ?", (SYNC_SOURCE,))
+_CACHE_SEARCH_COND = ("kind = 'cache' AND note <> ?", (SYNC_SOURCE,))
 _KIND_CONDS = {
     'all': ('1', ()),
     'cache': ("kind = 'cache'", ()),
-    'cache_sync': ("kind = 'cache' AND note = ?", (SYNC_SOURCE,)),
-    'cache_search': ("kind = 'cache' AND note <> ?", (SYNC_SOURCE,)),
+    'cache_sync': _CACHE_SYNC_COND,
+    'cache_search': _CACHE_SEARCH_COND,
     'manual': ("kind = 'manual'", ()),
     'miss': ("kind = 'miss'", ()),
     'block': ("kind = 'block'", ()),
+    # 中文标签别名（前端可能传 option 的 label 而非 value）
+    '全部': ('1', ()),
+    '自动收录': ("kind = 'cache'", ()),
+    '自动·同步': _CACHE_SYNC_COND,
+    '自动·搜索': _CACHE_SEARCH_COND,
+    '未命中': ("kind = 'miss'", ()),
+    '手动词条': ("kind = 'manual'", ()),
+    '拉黑': ("kind = 'block'", ()),
 }
 _ROWS = """
 WITH entries(kind, term, meaning, note, changed, uses, review, review_note) AS (
