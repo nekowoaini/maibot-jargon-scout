@@ -39,11 +39,13 @@
       }, "confirmation": "删除这条记录？只影响选中分类。删除\"自动\"词条会同时拉黑（之后不再自动录入）；删除\"拉黑\"词条即解除拉黑。"}
     },
     "content": [
-      {"type": "grid", "columns": 5, "children": [
+      {"type": "grid", "columns": 4, "children": [
         {"type": "stat", "label": "搜索收录", "value": {"source": "book", "field": "cache_search"}},
         {"type": "stat", "label": "同步词库", "value": {"source": "book", "field": "cache_sync"}},
         {"type": "stat", "label": "未命中", "value": {"source": "book", "field": "miss"}},
-        {"type": "stat", "label": "手动词条", "value": {"source": "book", "field": "manual"}},
+        {"type": "stat", "label": "手动词条", "value": {"source": "book", "field": "manual"}}
+      ]},
+      {"type": "grid", "columns": 2, "children": [
         {"type": "stat", "label": "拉黑", "value": {"source": "book", "field": "block"}}
       ]},
       {"type": "grid", "columns": 2, "children": [
