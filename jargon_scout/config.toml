@@ -1,6 +1,6 @@
 [plugin]
 enabled = true
-config_version = "0.1.0"
+config_version = "0.1.2"
 
 [scope]
 # 默认只在私聊开启；群聊白名单填 session_id，留空则不开启

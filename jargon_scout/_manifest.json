@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "id": "github.nekowoaini.maibot-jargon-scout",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "梗词侦察兵",
   "description": "在 Planner 请求前扫描消息，自动搜索陌生梗、缩写和网络新词，将查证结果注入上下文，避免 LLM 凭猜测回复。带本地词库缓存，搜过的词不重搜。",
   "author": {
