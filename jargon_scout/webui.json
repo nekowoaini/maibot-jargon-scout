@@ -10,7 +10,7 @@
     "queries": {
       "book": {"api": "webui_list", "version": "1", "parameters": {
         "keyword": {"type": "string", "max_length": 100},
-        "kind": {"type": "string", "choices": ["all", "cache", "manual", "miss"]},
+        "kind": {"type": "string", "choices": ["all", "cache", "cache_search", "cache_sync", "manual", "miss", "block"]},
         "page": {"type": "integer", "minimum": 1}
       }}
     },
