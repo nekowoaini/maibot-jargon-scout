@@ -1,0 +1,229 @@
+"""梗词侦察兵 — 本地词库（SQLite）。
+
+三张表：
+  jargon_cache  — 自动搜索命中并落库的词条
+  jargon_miss   — 搜索无结果的词，记录重试次数
+  jargon_manual — 手动维护的词条，优先级最高
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+
+_lock = threading.Lock()
+_DDL = """
+CREATE TABLE IF NOT EXISTS jargon_cache (
+    term        TEXT PRIMARY KEY,
+    meaning     TEXT NOT NULL,
+    source      TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    hit_count   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS jargon_miss (
+    term            TEXT PRIMARY KEY,
+    search_count    INTEGER NOT NULL DEFAULT 1,
+    last_searched   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jargon_manual (
+    term        TEXT PRIMARY KEY,
+    meaning     TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+"""
+
+
+@dataclass
+class JargonEntry:
+    term: str
+    meaning: str
+    source: str = ""
+    is_manual: bool = False
+
+
+class JargonDB:
+    def __init__(self, db_path: Path) -> None:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = str(db_path)
+        with _lock:
+            conn = sqlite3.connect(self._path)
+            conn.executescript(_DDL)
+            conn.commit()
+            conn.close()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    # ── 查询 ────────────────────────────────────────────────────────────────
+
+    def lookup(self, term: str) -> Optional[JargonEntry]:
+        """按优先级返回：manual > cache。找不到返回 None。"""
+        key = term.strip().lower()
+        with _lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT term, meaning, note FROM jargon_manual WHERE lower(term)=?", (key,)
+                ).fetchone()
+                if row:
+                    return JargonEntry(term=row["term"], meaning=row["meaning"],
+                                       source="手动词库", is_manual=True)
+                row = conn.execute(
+                    "SELECT term, meaning, source FROM jargon_cache WHERE lower(term)=?", (key,)
+                ).fetchone()
+                if row:
+                    conn.execute(
+                        "UPDATE jargon_cache SET hit_count=hit_count+1 WHERE lower(term)=?", (key,)
+                    )
+                    conn.commit()
+                    return JargonEntry(term=row["term"], meaning=row["meaning"], source=row["source"])
+            finally:
+                conn.close()
+        return None
+
+    def get_miss_count(self, term: str) -> int:
+        key = term.strip().lower()
+        with _lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT search_count FROM jargon_miss WHERE lower(term)=?", (key,)
+                ).fetchone()
+                return row["search_count"] if row else 0
+            finally:
+                conn.close()
+
+    # ── 写入 ────────────────────────────────────────────────────────────────
+
+    def save_cache(self, term: str, meaning: str, source: str = "") -> None:
+        now = int(time.time())
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "INSERT INTO jargon_cache(term, meaning, source, created_at, hit_count) "
+                    "VALUES(?,?,?,?,0) ON CONFLICT(term) DO UPDATE SET meaning=excluded.meaning, "
+                    "source=excluded.source",
+                    (term.strip(), meaning.strip(), source.strip(), now),
+                )
+                # 搜到了，清除 miss 记录
+                conn.execute("DELETE FROM jargon_miss WHERE lower(term)=?", (term.strip().lower(),))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def record_miss(self, term: str) -> int:
+        """记录未命中，返回累计次数。"""
+        now = int(time.time())
+        key = term.strip().lower()
+        with _lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT search_count FROM jargon_miss WHERE lower(term)=?", (key,)
+                ).fetchone()
+                if row:
+                    new_count = row["search_count"] + 1
+                    conn.execute(
+                        "UPDATE jargon_miss SET search_count=?, last_searched=? WHERE lower(term)=?",
+                        (new_count, now, key),
+                    )
+                else:
+                    new_count = 1
+                    conn.execute(
+                        "INSERT INTO jargon_miss(term, search_count, last_searched) VALUES(?,1,?)",
+                        (term.strip(), now),
+                    )
+                conn.commit()
+                return new_count
+            finally:
+                conn.close()
+
+    def save_manual(self, term: str, meaning: str, note: str = "") -> None:
+        now = int(time.time())
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "INSERT INTO jargon_manual(term, meaning, note, created_at) VALUES(?,?,?,?) "
+                    "ON CONFLICT(term) DO UPDATE SET meaning=excluded.meaning, note=excluded.note",
+                    (term.strip(), meaning.strip(), note.strip(), now),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def delete_cache(self, term: str) -> None:
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM jargon_cache WHERE lower(term)=?", (term.strip().lower(),))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def delete_miss(self, term: str) -> None:
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM jargon_miss WHERE lower(term)=?", (term.strip().lower(),))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def delete_manual(self, term: str) -> None:
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM jargon_manual WHERE lower(term)=?", (term.strip().lower(),))
+                conn.commit()
+            finally:
+                conn.close()
+
+    # ── WebUI 列表查询 ───────────────────────────────────────────────────────
+
+    def list_cache(self, limit: int = 200) -> list[dict]:
+        with _lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    "SELECT term, meaning, source, created_at, hit_count FROM jargon_cache "
+                    "ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall()
+                return [dict(r) for r in rows]
+            finally:
+                conn.close()
+
+    def list_miss(self, limit: int = 200) -> list[dict]:
+        with _lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    "SELECT term, search_count, last_searched FROM jargon_miss "
+                    "ORDER BY search_count DESC LIMIT ?", (limit,)
+                ).fetchall()
+                return [dict(r) for r in rows]
+            finally:
+                conn.close()
+
+    def list_manual(self, limit: int = 200) -> list[dict]:
+        with _lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    "SELECT term, meaning, note, created_at FROM jargon_manual "
+                    "ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall()
+                return [dict(r) for r in rows]
+            finally:
+                conn.close()

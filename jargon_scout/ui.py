@@ -1,0 +1,85 @@
+"""梗词侦察兵：插件侧栏的词库管理接口。"""
+
+from contextlib import closing
+from typing import Any, Dict
+import asyncio
+import sqlite3
+
+from maibot_sdk import API
+
+from .db import JargonDB
+
+
+_PAGE_SIZE = 25
+_LABELS = {'cache': '自动', 'manual': '手动', 'miss': '未命中'}
+_ROWS = """
+WITH entries(kind, term, meaning, note, changed, uses) AS (
+    SELECT 'cache', term, meaning, source, created_at, hit_count FROM jargon_cache
+    UNION ALL SELECT 'manual', term, meaning, note, created_at, NULL FROM jargon_manual
+    UNION ALL SELECT 'miss', term, '', '', last_searched, search_count FROM jargon_miss
+)
+"""
+
+
+def _list(path: str, keyword: str, kind: str, page: int) -> Dict[str, Any]:
+    if kind not in (*_LABELS, 'all') or len(keyword) > 100 or type(page) is not int or page < 1:
+        raise ValueError('词库筛选条件无效')
+    where = "WHERE (? = 'all' OR kind = ?) AND (instr(lower(term), ?) OR instr(lower(meaning), ?))"
+    key = keyword.strip().lower()
+    args = (kind, kind, key, key)
+    with closing(sqlite3.connect(path, timeout=3)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute('BEGIN')
+        counts = dict(conn.execute(_ROWS + 'SELECT kind, count(*) FROM entries GROUP BY kind'))
+        total = conn.execute(_ROWS + 'SELECT count(*) FROM entries ' + where, args).fetchone()[0]
+        pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
+        page = min(page, pages)
+        rows = []
+        sql = _ROWS + 'SELECT * FROM entries ' + where + ' ORDER BY changed DESC, term, kind LIMIT ? OFFSET ?'
+        for row in conn.execute(sql, (*args, _PAGE_SIZE, (page - 1) * _PAGE_SIZE)):
+            entry = dict(row)
+            entry['label'] = _LABELS[row['kind']]
+            entry['info'] = {'manual': '优先采用', 'cache': f"命中 {row['uses']} 次",
+                             'miss': f"已搜 {row['uses']} 次"}[row['kind']]
+            entry['meaning'] = row['meaning'] or '暂无可靠释义'
+            rows.append(entry)
+    return {'rows': rows, 'paging': {'page': page, 'pages': pages, 'total': total},
+            **{name: counts.get(name, 0) for name in _LABELS}}
+
+
+def _save(path: str, term: str, meaning: str, note: str) -> None:
+    with closing(sqlite3.connect(path, timeout=3)) as conn, conn:
+        conn.execute('DELETE FROM jargon_miss WHERE term = ? COLLATE NOCASE', (term,))
+        conn.execute('DELETE FROM jargon_manual WHERE term = ? COLLATE NOCASE', (term,))
+        conn.execute('INSERT INTO jargon_manual(term,meaning,note,created_at) VALUES(?,?,?,unixepoch())',
+                     (term, meaning, note))
+
+
+class WebMixin:
+    _db: JargonDB | None
+
+    def _store(self) -> JargonDB:
+        if self._db is None:
+            raise RuntimeError('词库未加载，请刷新后重试')
+        return self._db
+
+    @API('webui_list', description='按类型和关键词分页查看词库', version='1')
+    async def webui_list(self, keyword: str = '', kind: str = 'all', page: int = 1) -> Dict[str, Any]:
+        return await asyncio.to_thread(_list, self._store()._path, keyword, kind, page)
+
+    @API('webui_save_manual', description='新增、纠正或补录词义', version='1')
+    async def webui_save_manual(self, term: str, meaning: str, note: str = '') -> Dict[str, str]:
+        term, meaning, note = term.strip(), meaning.strip(), note.strip()
+        if not term or not meaning or len(term) > 100 or len(meaning) > 500 or len(note) > 200:
+            raise ValueError('请填写词和释义，词最多 100 字，释义 500 字，备注 200 字')
+        await asyncio.to_thread(_save, self._store()._path, term, meaning, note)
+        return {'saved': term}
+
+    @API('webui_delete', description='删除选中分类的一条记录', version='1')
+    async def webui_delete(self, term: str, kind: str) -> Dict[str, str]:
+        db = self._store()
+        methods = {'manual': db.delete_manual, 'miss': db.delete_miss, 'cache': db.delete_cache}
+        if kind not in methods or not term.strip() or len(term) > 100:
+            raise ValueError('请选择有效词条')
+        await asyncio.to_thread(methods[kind], term.strip())
+        return {'deleted': term}

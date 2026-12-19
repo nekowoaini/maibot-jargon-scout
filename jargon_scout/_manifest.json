@@ -1,0 +1,44 @@
+{
+  "manifest_version": 2,
+  "id": "jargon-scout.jargon-scout",
+  "version": "0.1.0",
+  "name": "梗词侦察兵",
+  "description": "在 Planner 请求前扫描消息，自动搜索陌生梗、缩写和网络新词，将查证结果注入上下文，避免 LLM 凭猜测回复。带本地词库缓存，搜过的词不重搜。",
+  "author": {
+    "name": "秋刀鱼",
+    "url": "https://github.com/jargon-scout/jargon-scout"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/jargon-scout/jargon-scout",
+    "documentation": "https://github.com/jargon-scout/jargon-scout#readme",
+    "issues": "https://github.com/jargon-scout/jargon-scout/issues"
+  },
+  "changelog": "CHANGELOG.md",
+  "host_application": {
+    "min_version": "1.4.0",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.17.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "plugin_type": "extension",
+  "capabilities": [
+    "web.search",
+    "chat.get_all_streams"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": ["zh-CN"]
+  },
+  "display": {
+    "icon": {
+      "type": "lucide",
+      "value": "search",
+      "fallback": "database",
+      "background": "#1a1a2e"
+    }
+  }
+}
