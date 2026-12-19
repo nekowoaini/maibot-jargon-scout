@@ -51,3 +51,12 @@ timeout_seconds = 3.0
 cooldown_seconds = 30
 # 使用的模型/任务名，留空用宿主默认任务
 model = ""
+
+[review]
+# 入库前二次校验：让宿主 LLM 判断搜索摘要是否真的在解释该词
+# 每个新词多一次 LLM 调用；校验结果在 WebUI 词库页可见，人工可改判（通过/存疑）
+enabled = false
+# 校验 LLM 调用超时（秒），超时按未校验入库
+timeout_seconds = 3.0
+# 校验使用的模型/任务名，留空用宿主默认任务
+model = ""

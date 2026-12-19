@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS jargon_blocklist (
 );
 """
 
+# 旧库迁移：给 jargon_cache 补校验状态列（review: '' 未校验 / approved 通过 / rejected 存疑）
+_MIGRATIONS = [
+    "ALTER TABLE jargon_cache ADD COLUMN review TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE jargon_cache ADD COLUMN review_note TEXT NOT NULL DEFAULT ''",
+]
+
 
 @dataclass
 class JargonEntry:
@@ -53,6 +59,8 @@ class JargonEntry:
     meaning: str
     source: str = ""
     is_manual: bool = False
+    review: str = ""        # '' 未校验 / approved 通过 / rejected 存疑
+    review_note: str = ""
 
 
 class JargonDB:
@@ -62,6 +70,11 @@ class JargonDB:
         with _lock:
             conn = sqlite3.connect(self._path)
             conn.executescript(_DDL)
+            for stmt in _MIGRATIONS:
+                try:
+                    conn.execute(stmt)
+                except sqlite3.OperationalError:
+                    pass  # 列已存在
             conn.commit()
             conn.close()
 
@@ -85,14 +98,17 @@ class JargonDB:
                     return JargonEntry(term=row["term"], meaning=row["meaning"],
                                        source="手动词库", is_manual=True)
                 row = conn.execute(
-                    "SELECT term, meaning, source FROM jargon_cache WHERE lower(term)=?", (key,)
+                    "SELECT term, meaning, source, review, review_note FROM jargon_cache WHERE lower(term)=?", (key,)
                 ).fetchone()
                 if row:
                     conn.execute(
                         "UPDATE jargon_cache SET hit_count=hit_count+1 WHERE lower(term)=?", (key,)
                     )
                     conn.commit()
-                    return JargonEntry(term=row["term"], meaning=row["meaning"], source=row["source"])
+                    return JargonEntry(
+                        term=row["term"], meaning=row["meaning"], source=row["source"],
+                        review=row["review"], review_note=row["review_note"],
+                    )
             finally:
                 conn.close()
         return None
@@ -111,7 +127,8 @@ class JargonDB:
 
     # ── 写入 ────────────────────────────────────────────────────────────────
 
-    def save_cache(self, term: str, meaning: str, source: str = "") -> None:
+    def save_cache(self, term: str, meaning: str, source: str = "",
+                   review: str = "", review_note: str = "") -> None:
         if self.is_blocklisted(term):
             return
         now = int(time.time())
@@ -119,10 +136,11 @@ class JargonDB:
             conn = self._connect()
             try:
                 conn.execute(
-                    "INSERT INTO jargon_cache(term, meaning, source, created_at, hit_count) "
-                    "VALUES(?,?,?,?,0) ON CONFLICT(term) DO UPDATE SET meaning=excluded.meaning, "
-                    "source=excluded.source",
-                    (term.strip(), meaning.strip(), source.strip(), now),
+                    "INSERT INTO jargon_cache(term, meaning, source, created_at, hit_count, review, review_note) "
+                    "VALUES(?,?,?,?,0,?,?) ON CONFLICT(term) DO UPDATE SET meaning=excluded.meaning, "
+                    "source=excluded.source, review=excluded.review, review_note=excluded.review_note",
+                    (term.strip(), meaning.strip(), source.strip(), now,
+                     review.strip(), review_note.strip()),
                 )
                 # 搜到了，清除 miss 记录
                 conn.execute("DELETE FROM jargon_miss WHERE lower(term)=?", (term.strip().lower(),))
@@ -279,6 +297,21 @@ class JargonDB:
             finally:
                 conn.close()
 
+    def set_review(self, term: str, review: str, note: str = "") -> None:
+        """人工改判校验状态（approved / rejected），不改动释义本身。"""
+        key = term.strip().lower()
+        assert review in ("approved", "rejected")
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "UPDATE jargon_cache SET review=?, review_note=? WHERE lower(term)=?",
+                    (review, note.strip(), key),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
     # ── WebUI 列表查询 ───────────────────────────────────────────────────────
 
     def list_cache(self, limit: int = 200) -> list[dict]:
@@ -286,8 +319,8 @@ class JargonDB:
             conn = self._connect()
             try:
                 rows = conn.execute(
-                    "SELECT term, meaning, source, created_at, hit_count FROM jargon_cache "
-                    "ORDER BY created_at DESC LIMIT ?", (limit,)
+                    "SELECT term, meaning, source, created_at, hit_count, review, review_note "
+                    "FROM jargon_cache ORDER BY created_at DESC LIMIT ?", (limit,)
                 ).fetchall()
                 return [dict(r) for r in rows]
             finally:

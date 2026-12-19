@@ -30,6 +30,7 @@ from .db import JargonDB
 from .extractor import extract_candidates
 from .lexicon_sync import DEFAULT_SOURCES, SYNC_SOURCE, fetch_remote_dict, merge_into_db
 from .llm_extract import build_prompt, parse_terms
+from .review import build_review_prompt, parse_review
 from .searcher import search_term
 from .ui import WebMixin
 
@@ -117,6 +118,19 @@ class LLMExtractConfig(PluginConfigBase):
     model: str = Field(default="", description="使用的模型/任务名，留空用宿主默认任务")
 
 
+class ReviewConfig(PluginConfigBase):
+    __ui_label__ = "二次校验"
+    __ui_icon__ = "shield-check"
+    __ui_order__ = 6
+
+    enabled: bool = Field(
+        default=False,
+        description="入库前让宿主 LLM 判断搜索摘要是否真的在解释该词（每个新词多一次 LLM 调用）；校验结果在 WebUI 词库页可见，可人工改判",
+    )
+    timeout_seconds: float = Field(default=3.0, ge=1.0, le=10.0, description="校验 LLM 调用超时（秒），超时按未校验入库")
+    model: str = Field(default="", description="校验使用的模型/任务名，留空用宿主默认任务")
+
+
 class JargonScoutConfig(PluginConfigBase):
     plugin: PluginSectionConfig = Field(default_factory=PluginSectionConfig)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
@@ -124,6 +138,7 @@ class JargonScoutConfig(PluginConfigBase):
     inject: InjectConfig = Field(default_factory=InjectConfig)
     sync: SyncConfig = Field(default_factory=SyncConfig)
     llm_extract: LLMExtractConfig = Field(default_factory=LLMExtractConfig)
+    review: ReviewConfig = Field(default_factory=ReviewConfig)
 
 
 # ── 插件主体 ──────────────────────────────────────────────────────────────────
@@ -373,7 +388,11 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
         for term in candidates:
             entry = db.lookup(term)
             if entry is not None:
-                results.append({"term": entry.term, "meaning": entry.meaning, "source": entry.source})
+                if entry.review == "rejected":
+                    # 存疑词条：不注入、不重搜，等人工在 WebUI 改判
+                    results.append({"term": term, "meaning": None, "source": "存疑待审"})
+                else:
+                    results.append({"term": entry.term, "meaning": entry.meaning, "source": entry.source})
                 continue
             if db.is_blocklisted(term):
                 # 被拉黑的词：不再搜索，也不自动录入
@@ -391,12 +410,12 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
         tasks: Dict[str, asyncio.Task] = {}
         for term in to_search:
             task = asyncio.create_task(
-                search_term(
-                    self,
+                self._search_and_review(
                     term,
                     max(budget, 10.0),
                     cfg.search.use_host_web_search,
                     cfg.search.search_max_results,
+                    cfg.review,
                 )
             )
             tasks[term] = task
@@ -418,6 +437,38 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
 
         return results
 
+    async def _search_and_review(
+        self,
+        term: str,
+        timeout: float,
+        use_host: bool,
+        max_results: int,
+        review_cfg: ReviewConfig,
+    ) -> Optional[tuple[str, str, str, str]]:
+        """搜索 + 可选的入库前二次校验。返回 (释义, 来源, 校验状态, 校验说明) 或 None。"""
+        output = await search_term(self, term, timeout, use_host, max_results)
+        if not output:
+            return None
+        meaning, source = output
+        if review_cfg.enabled:
+            try:
+                res = await asyncio.wait_for(
+                    self.ctx.llm.generate(
+                        prompt=build_review_prompt(term, meaning),
+                        model=review_cfg.model,
+                    ),
+                    timeout=review_cfg.timeout_seconds,
+                )
+            except Exception as exc:
+                # 校验超时/失败：按未校验入库，不打断主流程
+                self.ctx.logger.debug("二次校验调用失败（%s 按未校验入库）: %s", term, exc)
+                return meaning, source, "", ""
+            verdict, note = parse_review(str(res.get("response", "")) if res and res.get("success") else "")
+            review = "approved" if verdict else "rejected"
+            self.ctx.logger.info("二次校验 %s: %s%s", term, review, f"（{note}）" if note else "")
+            return meaning, source, review, note
+        return meaning, source, "", ""
+
     def _finish_task(self, term: str, task: asyncio.Task) -> Optional[tuple[str, str]]:
         """读取搜索结果并写入词库。返回 (释义, 来源) 或 None。"""
         db = self._db
@@ -431,7 +482,7 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
             return None
         output = task.result()
         if output:
-            meaning, source = output
+            meaning, source, review, review_note = output
             # 低置信过滤：释义过短（如只有几个字的标题党摘要）不入库
             cfg: JargonScoutConfig = self.config  # type: ignore[assignment]
             threshold = cfg.search.min_meaning_length
@@ -444,7 +495,10 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
                 return None
             if db.is_blocklisted(term):
                 return None
-            db.save_cache(term, meaning, source=source)
+            db.save_cache(term, meaning, source=source, review=review, review_note=review_note)
+            if review == "rejected":
+                # 存疑词条落库供人工审核，但不注入本轮回复
+                return None
             return meaning, source
         db.record_miss(term)
         return None

@@ -13,11 +13,11 @@ from .db import JargonDB
 _PAGE_SIZE = 25
 _LABELS = {'cache': '自动', 'manual': '手动', 'miss': '未命中', 'block': '拉黑'}
 _ROWS = """
-WITH entries(kind, term, meaning, note, changed, uses) AS (
-    SELECT 'cache', term, meaning, source, created_at, hit_count FROM jargon_cache
-    UNION ALL SELECT 'manual', term, meaning, note, created_at, NULL FROM jargon_manual
-    UNION ALL SELECT 'miss', term, '', '', last_searched, search_count FROM jargon_miss
-    UNION ALL SELECT 'block', term, '', '', created_at, NULL FROM jargon_blocklist
+WITH entries(kind, term, meaning, note, changed, uses, review, review_note) AS (
+    SELECT 'cache', term, meaning, source, created_at, hit_count, review, review_note FROM jargon_cache
+    UNION ALL SELECT 'manual', term, meaning, note, created_at, NULL, '', '' FROM jargon_manual
+    UNION ALL SELECT 'miss', term, '', '', last_searched, search_count, '', '' FROM jargon_miss
+    UNION ALL SELECT 'block', term, '', '', created_at, NULL, '', '' FROM jargon_blocklist
 )
 """
 
@@ -40,9 +40,15 @@ def _list(path: str, keyword: str, kind: str, page: int) -> Dict[str, Any]:
         for row in conn.execute(sql, (*args, _PAGE_SIZE, (page - 1) * _PAGE_SIZE)):
             entry = dict(row)
             entry['label'] = _LABELS[row['kind']]
-            entry['info'] = {'manual': '优先采用', 'cache': f"命中 {row['uses']} 次",
-                             'miss': f"已搜 {row['uses']} 次",
-                             'block': '已拉黑，搜索与同步不再自动录入'}[row['kind']]
+            entry['info'] = {
+                'manual': '优先采用',
+                'cache': f"命中 {row['uses']} 次，校验: "
+                         + {'approved': '通过', 'rejected': '存疑待审'}.get(row['review'] or '', '未校验'),
+                'miss': f"已搜 {row['uses']} 次",
+                'block': '已拉黑，搜索与同步不再自动录入',
+            }[row['kind']]
+            entry['review_label'] = {'approved': '通过', 'rejected': '存疑待审'}.get(row['review'] or '', '未校验') if row['kind'] == 'cache' else ''
+            entry['review_note'] = row['review_note'] if row['kind'] == 'cache' else ''
             entry['meaning'] = row['meaning'] or '暂无可靠释义'
             rows.append(entry)
     return {'rows': rows, 'paging': {'page': page, 'pages': pages, 'total': total},
@@ -76,6 +82,17 @@ class WebMixin:
             raise ValueError('请填写词和释义，词最多 100 字，释义 500 字，备注 200 字')
         await asyncio.to_thread(_save, self._store()._path, term, meaning, note)
         return {'saved': term}
+
+    @API('webui_review', description='人工改判自动词条的校验状态：通过（可正常使用）或存疑（不再注入）', version='1')
+    async def webui_review(self, term: str, verdict: str) -> Dict[str, str]:
+        db = self._store()
+        term = term.strip()
+        if not term or len(term) > 100 or verdict not in ('approve', 'reject'):
+            raise ValueError('请选择有效词条')
+        review = 'approved' if verdict == 'approve' else 'rejected'
+        note = '人工确认通过' if verdict == 'approve' else '人工判为存疑'
+        await asyncio.to_thread(db.set_review, term, review, note)
+        return {'term': term, 'review': review}
 
     @API('webui_delete', description='删除记录；删除"自动"词条会同时拉黑，搜索不再自动录入；删除"拉黑"词条则是解除拉黑', version='1')
     async def webui_delete(self, term: str, kind: str) -> Dict[str, str]:
