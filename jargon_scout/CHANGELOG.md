@@ -7,6 +7,7 @@
 - 外部词库自动同步：默认词源 chinese-meme-dict（1 万+ 中文梗词条目，含释义，CC BY 4.0），jsDelivr 主源 + GitHub raw 备源，默认每 24 小时同步一次，失败自动退避重试
 - 同步词条 + 释义直接进本地自动词库，并作为候选词抽取的扩充种子，纯中文新梗（不在内置词表、无引号）也能识别；命中不联网搜索
 - 新增 `[sync]` 配置节：`enabled` / `interval_hours` / `max_terms` / `sources`
+- LLM 兜底抽词（可配置）：规则引擎没抽出候选词时，调用一次宿主 LLM 挑出可疑梗词再走正常查证流程；同一消息只尝试一次、同一会话带冷却间隔、超时可配，搜到即进自动词库实现"新梗只花一次 LLM 开销"。新增 `[llm_extract]` 配置节：`enabled` / `max_terms` / `timeout_seconds` / `cooldown_seconds` / `model`
 
 ### 变更
 

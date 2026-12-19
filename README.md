@@ -12,6 +12,7 @@
 - **防刷保护**：未命中词超过 `miss_max_retries`（默认 3）后不再重搜，直接注入"暂无可靠释义，不要编造"提示
 - **WebUI 词库管理页**：关键词搜索、按类型筛选、分页查看、手动补录/纠正/删除
 - **外部词库自动同步**：默认词源 [chinese-meme-dict](https://github.com/re-skylar/chinese-meme-dict)（1 万+ 中文梗词条目，含释义，CC BY 4.0），默认每 24 小时同步一次；词条和释义直接进本地词库并扩充抽词种子，**纯中文新梗**（不在内置词表、无引号）也能识别，命中不联网搜索
+- **LLM 兜底抽词**：规则引擎漏判时，可配置调用一次宿主 LLM 挑出可疑梗词再走正常查证；同一消息只尝试一次、会话级冷却、超时可配，搜到即进自动词库——**新梗只花一次 LLM 开销**
 - **无第三方依赖**，开箱即用
 
 ## 工作流程
@@ -45,6 +46,11 @@
 | `sync.interval_hours` | `24` | 同步间隔（小时） |
 | `sync.max_terms` | `15000` | 最多同步词条数 |
 | `sync.sources` | jsDelivr 主源 + GitHub raw 备源 | 词源 URL 列表，按顺序尝试 |
+| `llm_extract.enabled` | `true` | 规则漏判时用宿主 LLM 兜底抽词（增加该轮延迟） |
+| `llm_extract.max_terms` | `3` | LLM 单次最多挑出的候选词数 |
+| `llm_extract.timeout_seconds` | `3.0` | LLM 调用超时（秒），超时本轮放弃 |
+| `llm_extract.cooldown_seconds` | `30` | 同一会话两次 LLM 兜底的最小间隔（秒） |
+| `llm_extract.model` | 空 | 模型/任务名，留空用宿主默认任务 |
 
 **想用宿主统一联网**：在 MaiBot WebUI → 模型配置 → 联网服务里添加服务，并在功能分配里把联网指向该服务；不配置则自动使用 Bing 备用抓取。
 

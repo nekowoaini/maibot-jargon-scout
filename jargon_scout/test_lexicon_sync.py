@@ -1,4 +1,4 @@
-"""外部词库同步的离线测试（不依赖 maibot_sdk）。"""
+"""外部词库同步与 LLM 兜底抽词的离线测试（不依赖 maibot_sdk）。"""
 
 import tempfile
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 from db import JargonDB
 from extractor import extract_candidates
 from lexicon_sync import SYNC_SOURCE, _valid_term, merge_into_db
+from llm_extract import build_prompt, parse_terms
 
 
 def test_valid_term():
@@ -56,8 +57,31 @@ def test_merge_and_lookup():
         assert total4 == 12 and len(kept4) == 12
 
 
+def test_parse_llm_terms():
+    text = "这老登也太包的了，纯纯的典中典"
+    # 正常 JSON
+    got = parse_terms('["老登", "包的", "典中典"]', text, 3)
+    assert got == ["老登", "包的", "典中典"]
+    # markdown 代码块包裹
+    got = parse_terms('```json\n["老登"]\n```', text, 3)
+    assert got == ["老登"]
+    # 剔除消息里没出现的词、太短的、含空白的
+    got = parse_terms('["老登", "不存在的词", "a", "两个 词", "典中典"]', text, 5)
+    assert got == ["老登", "典中典"]
+    # 非 JSON / 空回复
+    assert parse_terms("我觉得没有梗", text, 3) == []
+    assert parse_terms("", text, 3) == []
+    # max_terms 截断
+    got = parse_terms('["老登","包的","典中典","包的"]', text, 2)
+    assert got == ["老登", "包的"]
+    # prompt 模板可用：含条数约束与消息原文
+    p = build_prompt(text, 3)
+    assert "最多 3 个" in p and text in p
+
+
 if __name__ == "__main__":
     test_valid_term()
     test_extract_with_extra_seeds()
     test_merge_and_lookup()
+    test_parse_llm_terms()
     print("all tests passed")

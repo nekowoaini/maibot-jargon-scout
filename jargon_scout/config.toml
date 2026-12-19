@@ -36,3 +36,16 @@ sources = [
     "https://cdn.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
     "https://raw.githubusercontent.com/re-skylar/chinese-meme-dict/main/data/memes.json",
 ]
+
+[llm_extract]
+# LLM 兜底抽词：规则引擎没抽出候选词时，调用一次宿主 LLM 挑出可疑梗词
+# 注意：会增加该轮回复延迟（受 timeout_seconds 约束）；抽出的词搜到后进自动词库，下次不再调 LLM
+enabled = true
+# LLM 单次最多挑出的候选词数
+max_terms = 3
+# LLM 调用超时（秒），超时则本轮放弃
+timeout_seconds = 3.0
+# 同一会话两次 LLM 兜底的最小间隔（秒），控制开销
+cooldown_seconds = 30
+# 使用的模型/任务名，留空用宿主默认任务
+model = ""

@@ -29,6 +29,7 @@ from maibot_sdk.types import ErrorPolicy, HookMode, HookOrder
 from .db import JargonDB
 from .extractor import extract_candidates
 from .lexicon_sync import DEFAULT_SOURCES, SYNC_SOURCE, fetch_remote_dict, merge_into_db
+from .llm_extract import build_prompt, parse_terms
 from .searcher import search_term
 from .ui import WebMixin
 
@@ -97,12 +98,28 @@ class SyncConfig(PluginConfigBase):
     )
 
 
+class LLMExtractConfig(PluginConfigBase):
+    __ui_label__ = "LLM 兜底抽词"
+    __ui_icon__ = "sparkles"
+    __ui_order__ = 5
+
+    enabled: bool = Field(
+        default=True,
+        description="规则引擎没抽出候选词时，调用一次宿主 LLM 挑出可疑梗词（会增加该轮回复延迟）",
+    )
+    max_terms: int = Field(default=3, ge=1, le=6, description="LLM 单次最多挑出的候选词数")
+    timeout_seconds: float = Field(default=3.0, ge=1.0, le=10.0, description="LLM 调用超时（秒），超时则本轮放弃")
+    cooldown_seconds: int = Field(default=30, ge=0, le=3600, description="同一会话两次 LLM 兜底的最小间隔（秒），控制开销")
+    model: str = Field(default="", description="使用的模型/任务名，留空用宿主默认任务")
+
+
 class JargonScoutConfig(PluginConfigBase):
     plugin: PluginSectionConfig = Field(default_factory=PluginSectionConfig)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
     inject: InjectConfig = Field(default_factory=InjectConfig)
     sync: SyncConfig = Field(default_factory=SyncConfig)
+    llm_extract: LLMExtractConfig = Field(default_factory=LLMExtractConfig)
 
 
 # ── 插件主体 ──────────────────────────────────────────────────────────────────
@@ -123,6 +140,9 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
         self._extra_seeds: frozenset = frozenset()
         self._sync_task: Optional[asyncio.Task] = None
         self._sync_notice_logged = False
+        # LLM 兜底抽词：session 冷却时间 + 已尝试过的消息 key
+        self._llm_last: Dict[str, float] = {}
+        self._llm_attempted: Set[str] = set()
 
     async def on_load(self) -> None:
         db_path = Path(self.ctx.paths.data_dir) / "jargon.db"
@@ -222,6 +242,43 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
             max_count=cfg.search.max_candidates_per_message,
             extra_seeds=self._extra_seeds or None,
         )
+
+        # LLM 兜底：规则没抽出候选词时，让宿主 LLM 挑一遍可疑梗词（可配置、带冷却与去重）
+        if not candidates and cfg.llm_extract.enabled:
+            key0 = f"{session_id}:{_latest_user_item_key(items) or _text_fingerprint(text)}"
+            loop_time = asyncio.get_running_loop().time()
+            last_call = self._llm_last.get(session_id)
+            if (
+                key0 not in self._llm_attempted
+                and (last_call is None or loop_time - last_call >= cfg.llm_extract.cooldown_seconds)
+            ):
+                self._llm_attempted.add(key0)
+                self._llm_last[session_id] = loop_time
+                if len(self._llm_attempted) > 500:
+                    for old in list(self._llm_attempted)[:250]:
+                        self._llm_attempted.discard(old)
+                if len(self._llm_last) > 1000:
+                    self._llm_last.clear()
+                try:
+                    llm_result = await asyncio.wait_for(
+                        self.ctx.llm.generate(
+                            prompt=build_prompt(text, cfg.llm_extract.max_terms),
+                            model=cfg.llm_extract.model,
+                        ),
+                        timeout=cfg.llm_extract.timeout_seconds,
+                    )
+                except Exception as exc:
+                    self.ctx.logger.debug("LLM 兜底抽词失败: %s", exc)
+                    llm_result = None
+                if llm_result and llm_result.get("success"):
+                    candidates = parse_terms(
+                        str(llm_result.get("response", "")),
+                        text,
+                        cfg.llm_extract.max_terms,
+                    )
+                    if candidates:
+                        self.ctx.logger.info("LLM 兜底抽出候选词: %s", candidates)
+
         if not candidates:
             return {"action": "continue"}
 
