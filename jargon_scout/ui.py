@@ -8,6 +8,7 @@ import sqlite3
 from maibot_sdk import API
 
 from .db import JargonDB, _DDL, _MIGRATIONS
+from .lexicon_sync import SYNC_SOURCE
 
 
 _PAGE_SIZE = 25
@@ -26,6 +27,16 @@ def _ensure_schema(path: str) -> None:
 
 
 _LABELS = {'cache': '自动', 'manual': '手动', 'miss': '未命中', 'block': '拉黑'}
+# kind 筛选条件（cache 行的 note 列存的是来源）：同步词库 / 搜索收录 可分开筛
+_KIND_CONDS = {
+    'all': ('1', ()),
+    'cache': ("kind = 'cache'", ()),
+    'cache_sync': ("kind = 'cache' AND note = ?", (SYNC_SOURCE,)),
+    'cache_search': ("kind = 'cache' AND note <> ?", (SYNC_SOURCE,)),
+    'manual': ("kind = 'manual'", ()),
+    'miss': ("kind = 'miss'", ()),
+    'block': ("kind = 'block'", ()),
+}
 _ROWS = """
 WITH entries(kind, term, meaning, note, changed, uses, review, review_note) AS (
     SELECT 'cache', term, meaning, source, created_at, hit_count, review, review_note FROM jargon_cache
@@ -37,16 +48,21 @@ WITH entries(kind, term, meaning, note, changed, uses, review, review_note) AS (
 
 
 def _list(path: str, keyword: str, kind: str, page: int) -> Dict[str, Any]:
-    if kind not in (*_LABELS, 'all') or len(keyword) > 100 or type(page) is not int or page < 1:
+    if kind not in _KIND_CONDS or len(keyword) > 100 or type(page) is not int or page < 1:
         raise ValueError('词库筛选条件无效')
     _ensure_schema(path)
-    where = "WHERE (? = 'all' OR kind = ?) AND (instr(lower(term), ?) OR instr(lower(meaning), ?))"
     key = keyword.strip().lower()
-    args = (kind, kind, key, key)
+    kind_cond, kind_args = _KIND_CONDS[kind]
+    where = f"WHERE ({kind_cond}) AND (instr(lower(term), ?) OR instr(lower(meaning), ?))"
+    args = (*kind_args, key, key)
     with closing(sqlite3.connect(path, timeout=3)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute('BEGIN')
         counts = dict(conn.execute(_ROWS + 'SELECT kind, count(*) FROM entries GROUP BY kind'))
+        cache_total = counts.get('cache', 0)
+        cache_sync = conn.execute(
+            _ROWS + "SELECT count(*) FROM entries WHERE kind='cache' AND note=?", (SYNC_SOURCE,)
+        ).fetchone()[0]
         total = conn.execute(_ROWS + 'SELECT count(*) FROM entries ' + where, args).fetchone()[0]
         pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
         page = min(page, pages)
@@ -55,6 +71,9 @@ def _list(path: str, keyword: str, kind: str, page: int) -> Dict[str, Any]:
         for row in conn.execute(sql, (*args, _PAGE_SIZE, (page - 1) * _PAGE_SIZE)):
             entry = dict(row)
             entry['label'] = _LABELS[row['kind']]
+            if row['kind'] == 'cache':
+                # 分类名直接区分来源：外部同步 vs 自己搜索
+                entry['label'] = '自动·同步' if (row['note'] or '') == SYNC_SOURCE else '自动·搜索'
             entry['info'] = {
                 'manual': '优先采用',
                 'cache': f"命中 {row['uses']} 次，校验: "
@@ -67,7 +86,8 @@ def _list(path: str, keyword: str, kind: str, page: int) -> Dict[str, Any]:
             entry['meaning'] = row['meaning'] or '暂无可靠释义'
             rows.append(entry)
     return {'rows': rows, 'paging': {'page': page, 'pages': pages, 'total': total},
-            **{name: counts.get(name, 0) for name in _LABELS}}
+            **{name: counts.get(name, 0) for name in _LABELS},
+            'cache_sync': cache_sync, 'cache_search': cache_total - cache_sync}
 
 
 def _save(path: str, term: str, meaning: str, note: str) -> None:

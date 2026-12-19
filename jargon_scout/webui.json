@@ -39,8 +39,9 @@
       }, "confirmation": "删除这条记录？只影响选中分类。删除\"自动\"词条会同时拉黑（之后不再自动录入）；删除\"拉黑\"词条即解除拉黑。"}
     },
     "content": [
-      {"type": "grid", "columns": 4, "children": [
-        {"type": "stat", "label": "自动收录", "value": {"source": "book", "field": "cache"}},
+      {"type": "grid", "columns": 5, "children": [
+        {"type": "stat", "label": "搜索收录", "value": {"source": "book", "field": "cache_search"}},
+        {"type": "stat", "label": "同步词库", "value": {"source": "book", "field": "cache_sync"}},
         {"type": "stat", "label": "未命中", "value": {"source": "book", "field": "miss"}},
         {"type": "stat", "label": "手动词条", "value": {"source": "book", "field": "manual"}},
         {"type": "stat", "label": "拉黑", "value": {"source": "book", "field": "block"}}
@@ -49,6 +50,7 @@
         {"type": "input", "name": "keyword", "label": "搜索词或释义", "value": ""},
         {"type": "select", "name": "kind", "label": "词库分类", "value": "all", "options": [
           {"label": "全部", "value": "all"}, {"label": "自动收录", "value": "cache"},
+          {"label": "自动·搜索", "value": "cache_search"}, {"label": "自动·同步", "value": "cache_sync"},
           {"label": "未命中", "value": "miss"}, {"label": "手动词条", "value": "manual"},
           {"label": "拉黑", "value": "block"}
         ]}
