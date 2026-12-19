@@ -7,10 +7,24 @@ import sqlite3
 
 from maibot_sdk import API
 
-from .db import JargonDB
+from .db import JargonDB, _DDL, _MIGRATIONS
 
 
 _PAGE_SIZE = 25
+
+
+def _ensure_schema(path: str) -> None:
+    """确保表结构与列齐全（含拉黑表与校验列），避免 WebUI 在插件迁移前查询报错。"""
+    with closing(sqlite3.connect(path, timeout=3)) as conn:
+        conn.executescript(_DDL)
+        for stmt in _MIGRATIONS:
+            try:
+                conn.execute(stmt)
+            except sqlite3.OperationalError:
+                pass
+        conn.commit()
+
+
 _LABELS = {'cache': '自动', 'manual': '手动', 'miss': '未命中', 'block': '拉黑'}
 _ROWS = """
 WITH entries(kind, term, meaning, note, changed, uses, review, review_note) AS (
@@ -25,6 +39,7 @@ WITH entries(kind, term, meaning, note, changed, uses, review, review_note) AS (
 def _list(path: str, keyword: str, kind: str, page: int) -> Dict[str, Any]:
     if kind not in (*_LABELS, 'all') or len(keyword) > 100 or type(page) is not int or page < 1:
         raise ValueError('词库筛选条件无效')
+    _ensure_schema(path)
     where = "WHERE (? = 'all' OR kind = ?) AND (instr(lower(term), ?) OR instr(lower(meaning), ?))"
     key = keyword.strip().lower()
     args = (kind, kind, key, key)
@@ -83,16 +98,23 @@ class WebMixin:
         await asyncio.to_thread(_save, self._store()._path, term, meaning, note)
         return {'saved': term}
 
-    @API('webui_review', description='人工改判自动词条的校验状态：通过（可正常使用）或存疑（不再注入）', version='1')
-    async def webui_review(self, term: str, verdict: str) -> Dict[str, str]:
+    @API('webui_review_approve', description='人工确认该词条有效，恢复正常注入使用', version='1')
+    async def webui_review_approve(self, term: str) -> Dict[str, str]:
         db = self._store()
         term = term.strip()
-        if not term or len(term) > 100 or verdict not in ('approve', 'reject'):
+        if not term or len(term) > 100:
             raise ValueError('请选择有效词条')
-        review = 'approved' if verdict == 'approve' else 'rejected'
-        note = '人工确认通过' if verdict == 'approve' else '人工判为存疑'
-        await asyncio.to_thread(db.set_review, term, review, note)
-        return {'term': term, 'review': review}
+        await asyncio.to_thread(db.set_review, term, 'approved', '人工确认通过')
+        return {'term': term, 'review': 'approved'}
+
+    @API('webui_review_reject', description='人工判为存疑，该词条不再注入回复（可随时重新确认通过）', version='1')
+    async def webui_review_reject(self, term: str) -> Dict[str, str]:
+        db = self._store()
+        term = term.strip()
+        if not term or len(term) > 100:
+            raise ValueError('请选择有效词条')
+        await asyncio.to_thread(db.set_review, term, 'rejected', '人工判为存疑')
+        return {'term': term, 'review': 'rejected'}
 
     @API('webui_delete', description='删除记录；删除"自动"词条会同时拉黑，搜索不再自动录入；删除"拉黑"词条则是解除拉黑', version='1')
     async def webui_delete(self, term: str, kind: str) -> Dict[str, str]:

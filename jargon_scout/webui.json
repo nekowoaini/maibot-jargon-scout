@@ -20,19 +20,15 @@
         "meaning": {"type": "string", "required": true, "max_length": 500},
         "note": {"type": "string", "max_length": 200}
       }, "confirmation": "保存为手动词条？同名手动释义将被替换，未命中记录会清除，已有自动释义保留但不优先使用。"},
-      "approve": {"api": "webui_review", "version": "1", "parameters": {
-        "term": {"type": "string", "required": true, "max_length": 100},
-        "verdict": {"type": "string", "required": true}
+      "approve": {"api": "webui_review_approve", "version": "1", "parameters": {
+        "term": {"type": "string", "required": true, "max_length": 100}
       }, "arguments": {
-        "term": {"scope": "selection", "source": "row", "field": "term"},
-        "verdict": {"value": "approve"}
+        "term": {"scope": "selection", "source": "row", "field": "term"}
       }, "confirmation": "人工确认该词条有效？确认后可正常注入使用。"},
-      "reject": {"api": "webui_review", "version": "1", "parameters": {
-        "term": {"type": "string", "required": true, "max_length": 100},
-        "verdict": {"type": "string", "required": true}
+      "reject": {"api": "webui_review_reject", "version": "1", "parameters": {
+        "term": {"type": "string", "required": true, "max_length": 100}
       }, "arguments": {
-        "term": {"scope": "selection", "source": "row", "field": "term"},
-        "verdict": {"value": "reject"}
+        "term": {"scope": "selection", "source": "row", "field": "term"}
       }, "confirmation": "人工判为存疑？判存疑后该词条不再注入回复（可在详情里重新确认通过）。"},
       "remove": {"api": "webui_delete", "version": "1", "parameters": {
         "term": {"type": "string", "required": true, "max_length": 100},
