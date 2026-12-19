@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+### 变更
+
+- 插件 ID 由 `jargon-scout.jargon-scout` 更改为 `github.nekowoaini.maibot-jargon-scout`，符合插件中心稳定 ID 规范
+- 重写仓库根目录 README，补全功能介绍、安装、配置与使用说明
+- 同步内层 `_manifest.json` 与根目录 manifest（许可证 AGPL-3.0、真实仓库地址、`plugin_type: chat`）
+- 清理误提交的 `__pycache__` 并添加 `.gitignore`
+
 ## 0.1.0
 
 ### 主要功能
