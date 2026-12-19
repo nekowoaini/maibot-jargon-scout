@@ -79,9 +79,35 @@ def test_parse_llm_terms():
     assert "最多 3 个" in p and text in p
 
 
+def test_blocklist_and_low_confidence():
+    with tempfile.TemporaryDirectory() as tmp:
+        db = JargonDB(Path(tmp) / "test.db")
+
+        # 删除即拉黑：删除自动词条后写入拉黑名单
+        db.save_cache("老登", "对年长男性的戏谑称呼", source="Bing")
+        db.delete_cache_and_block("老登")
+        assert db.lookup("老登") is None
+        assert db.is_blocklisted("老登")
+        assert db.list_blocklist()[0]["term"] == "老登"
+
+        # 拉黑后 save_cache 与批量同步都不再写入
+        db.save_cache("老登", "错误释义", source="Bing")
+        assert db.lookup("老登") is None
+        db.upsert_cache_many([("老登", "同步释义"), ("包的", "表示肯定")], source="sync")
+        assert db.lookup("老登") is None
+        assert db.lookup("包的") is not None
+
+        # 解除拉黑后可重新录入
+        db.remove_blocklist("老登")
+        assert not db.is_blocklisted("老登")
+        db.save_cache("老登", "重新录入的释义", source="Bing")
+        assert db.lookup("老登") is not None
+
+
 if __name__ == "__main__":
     test_valid_term()
     test_extract_with_extra_seeds()
     test_merge_and_lookup()
     test_parse_llm_terms()
+    test_blocklist_and_low_confidence()
     print("all tests passed")

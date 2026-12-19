@@ -1,9 +1,10 @@
 """梗词侦察兵 — 本地词库（SQLite）。
 
-三张表：
-  jargon_cache  — 自动搜索命中并落库的词条
-  jargon_miss   — 搜索无结果的词，记录重试次数
-  jargon_manual — 手动维护的词条，优先级最高
+四张表：
+  jargon_cache     — 自动搜索命中并落库的词条
+  jargon_miss      — 搜索无结果的词，记录重试次数
+  jargon_manual    — 手动维护的词条，优先级最高
+  jargon_blocklist — 拉黑名单：WebUI 删除自动词条时写入，搜索/同步不再自动录入
 """
 
 from __future__ import annotations
@@ -36,6 +37,11 @@ CREATE TABLE IF NOT EXISTS jargon_manual (
     term        TEXT PRIMARY KEY,
     meaning     TEXT NOT NULL,
     note        TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jargon_blocklist (
+    term        TEXT PRIMARY KEY,
     created_at  INTEGER NOT NULL
 );
 """
@@ -106,6 +112,8 @@ class JargonDB:
     # ── 写入 ────────────────────────────────────────────────────────────────
 
     def save_cache(self, term: str, meaning: str, source: str = "") -> None:
+        if self.is_blocklisted(term):
+            return
         now = int(time.time())
         with _lock:
             conn = self._connect()
@@ -123,16 +131,24 @@ class JargonDB:
                 conn.close()
 
     def upsert_cache_many(self, items, source: str = "") -> None:
-        """批量写入词条（词库同步用），单事务。items: [(term, meaning)]"""
+        """批量写入词条（词库同步用），单事务。items: [(term, meaning)]。拉黑词自动跳过。"""
         now = int(time.time())
         with _lock:
             conn = self._connect()
             try:
+                blocked = {
+                    r["term"].lower()
+                    for r in conn.execute("SELECT term FROM jargon_blocklist").fetchall()
+                }
                 conn.executemany(
                     "INSERT INTO jargon_cache(term, meaning, source, created_at, hit_count) "
                     "VALUES(?,?,?,?,0) ON CONFLICT(term) DO UPDATE SET meaning=excluded.meaning, "
                     "source=excluded.source",
-                    [(t.strip(), m.strip(), source, now) for t, m in items],
+                    [
+                        (t.strip(), m.strip(), source, now)
+                        for t, m in items
+                        if t.strip().lower() not in blocked
+                    ],
                 )
                 conn.commit()
             finally:
@@ -218,6 +234,51 @@ class JargonDB:
             finally:
                 conn.close()
 
+    # ── 拉黑名单 ─────────────────────────────────────────────────────────────
+
+    def is_blocklisted(self, term: str) -> bool:
+        key = term.strip().lower()
+        with _lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT 1 FROM jargon_blocklist WHERE lower(term)=?", (key,)
+                ).fetchone()
+                return row is not None
+            finally:
+                conn.close()
+
+    def delete_cache_and_block(self, term: str) -> None:
+        """删除自动词条并拉黑：之后搜索与词库同步都不会再自动录入该词。"""
+        now = int(time.time())
+        key = term.strip().lower()
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM jargon_cache WHERE lower(term)=?", (key,))
+                conn.execute("DELETE FROM jargon_miss WHERE lower(term)=?", (key,))
+                row = conn.execute(
+                    "SELECT term FROM jargon_blocklist WHERE lower(term)=?", (key,)
+                ).fetchone()
+                if row is None:
+                    conn.execute(
+                        "INSERT INTO jargon_blocklist(term, created_at) VALUES(?,?)",
+                        (term.strip(), now),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def remove_blocklist(self, term: str) -> None:
+        """解除拉黑，允许重新自动录入。"""
+        with _lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM jargon_blocklist WHERE lower(term)=?", (term.strip().lower(),))
+                conn.commit()
+            finally:
+                conn.close()
+
     # ── WebUI 列表查询 ───────────────────────────────────────────────────────
 
     def list_cache(self, limit: int = 200) -> list[dict]:
@@ -250,6 +311,18 @@ class JargonDB:
             try:
                 rows = conn.execute(
                     "SELECT term, meaning, note, created_at FROM jargon_manual "
+                    "ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall()
+                return [dict(r) for r in rows]
+            finally:
+                conn.close()
+
+    def list_blocklist(self, limit: int = 200) -> list[dict]:
+        with _lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    "SELECT term, created_at FROM jargon_blocklist "
                     "ORDER BY created_at DESC LIMIT ?", (limit,)
                 ).fetchall()
                 return [dict(r) for r in rows]

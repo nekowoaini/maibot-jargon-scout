@@ -7,7 +7,7 @@
 1. 挂在 `maisaka.planner.before_request`，只有 Planner 真要发请求时才触发；同一消息 `item_id` 在同一 session 只评估一次。
 2. 从 Context Items 提取最新用户消息，用规则抽候选词（固定梗词表、引号词、英文缩写/混写、`v我50` 这类字母+中文+数字）。
 3. 词库查询优先级：手动词库 > 自动词库。命中旧答案直接注入，不再搜索。
-4. 未命中时并发搜索，在线最多等待 `search.timeout_seconds`（默认 1 秒）。搜到就写库；超时的留后台跑完写库，下次命中；确实无结果计入未命中，达到 `miss_max_retries` 后不再重搜，直接注入“暂无可靠释义，不要编造”的提示。
+4. 未命中时并发搜索，在线最多等待 `search.timeout_seconds`（默认 1 秒）。搜到就写库（释义过短的低置信结果除外，见"词库防污染"）；超时的留后台跑完写库，下次命中；确实无结果计入未命中，达到 `miss_max_retries` 后不再重搜，直接注入“暂无可靠释义，不要编造”的提示。
 5. 搜索优先走宿主统一联网 `web.search`；只有宿主明确未启用或未配置时才降级到 Bing 抓取。宿主已配置但网络异常/超时，不静默改用 Bing，也不当作“查无此词”。
 6. 有结果就在最新用户消息后插入一条 `SystemMessageItem`（可配置为 `UserMessageItem`），格式为“词义参考”+来源域名。
 
@@ -19,11 +19,17 @@
 - 如果想用宿主统一联网：在 MaiBot WebUI → 模型配置 → 联网服务里添加服务，并在功能分配里把联网指向该服务。不配则自动使用 Bing 备用。
 - `inject.item_role` 可选 `system`（默认）或 `user`。
 
-配置项见 `config.toml`（`plugin.enabled`、`scope.private_enabled`、`scope.group_session_ids`、`search.timeout_seconds`、`search.max_candidates_per_message`、`search.search_max_results`、`search.miss_max_retries`、`search.use_host_web_search`、`inject.item_role`）。
+配置项见 `config.toml`（`plugin.enabled`、`scope.private_enabled`、`scope.group_session_ids`、`search.timeout_seconds`、`search.max_candidates_per_message`、`search.search_max_results`、`search.miss_max_retries`、`search.min_meaning_length`、`search.use_host_web_search`、`inject.item_role`）。
+
+## 词库防污染
+
+- **低置信不入库**：搜索返回的释义过短（默认少于 `search.min_meaning_length` = 20 字）视为低置信结果，不入库，避免标题党/垃圾摘要污染词库。
+- **删除即拉黑**：在 WebUI 删除"自动"词条时，该词自动进入拉黑名单，之后联网搜索与外部词库同步都不会再自动录入——错误释义不会被"搜回来"。词库页的"拉黑"分类里删除该记录即解除拉黑。
+- 若只是想纠正错误释义，建议"补录正确释义"而不是删除：手动词条优先级最高、不会被自动数据覆盖。
 
 ## WebUI 词库页
 
-插件侧栏提供“梗词侦察兵”页面：可按关键词搜索、按全部/自动/手动/未命中筛选、分页查看；点击选中行后可补录或纠正为手动词条、删除记录。手动词条优先级最高，覆盖自动结果。
+插件侧栏提供“梗词侦察兵”页面：可按关键词搜索、按全部/自动/手动/未命中/拉黑筛选、分页查看；点击选中行后可补录或纠正为手动词条、删除记录（删除"自动"词条会同时拉黑）。手动词条优先级最高，覆盖自动结果。
 
 ## 外部词库同步
 

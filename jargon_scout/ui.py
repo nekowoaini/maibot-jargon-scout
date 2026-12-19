@@ -11,12 +11,13 @@ from .db import JargonDB
 
 
 _PAGE_SIZE = 25
-_LABELS = {'cache': '自动', 'manual': '手动', 'miss': '未命中'}
+_LABELS = {'cache': '自动', 'manual': '手动', 'miss': '未命中', 'block': '拉黑'}
 _ROWS = """
 WITH entries(kind, term, meaning, note, changed, uses) AS (
     SELECT 'cache', term, meaning, source, created_at, hit_count FROM jargon_cache
     UNION ALL SELECT 'manual', term, meaning, note, created_at, NULL FROM jargon_manual
     UNION ALL SELECT 'miss', term, '', '', last_searched, search_count FROM jargon_miss
+    UNION ALL SELECT 'block', term, '', '', created_at, NULL FROM jargon_blocklist
 )
 """
 
@@ -40,7 +41,8 @@ def _list(path: str, keyword: str, kind: str, page: int) -> Dict[str, Any]:
             entry = dict(row)
             entry['label'] = _LABELS[row['kind']]
             entry['info'] = {'manual': '优先采用', 'cache': f"命中 {row['uses']} 次",
-                             'miss': f"已搜 {row['uses']} 次"}[row['kind']]
+                             'miss': f"已搜 {row['uses']} 次",
+                             'block': '已拉黑，搜索与同步不再自动录入'}[row['kind']]
             entry['meaning'] = row['meaning'] or '暂无可靠释义'
             rows.append(entry)
     return {'rows': rows, 'paging': {'page': page, 'pages': pages, 'total': total},
@@ -75,11 +77,18 @@ class WebMixin:
         await asyncio.to_thread(_save, self._store()._path, term, meaning, note)
         return {'saved': term}
 
-    @API('webui_delete', description='删除选中分类的一条记录', version='1')
+    @API('webui_delete', description='删除记录；删除"自动"词条会同时拉黑，搜索不再自动录入；删除"拉黑"词条则是解除拉黑', version='1')
     async def webui_delete(self, term: str, kind: str) -> Dict[str, str]:
         db = self._store()
-        methods = {'manual': db.delete_manual, 'miss': db.delete_miss, 'cache': db.delete_cache}
-        if kind not in methods or not term.strip() or len(term) > 100:
+        term = term.strip()
+        if not term or len(term) > 100:
             raise ValueError('请选择有效词条')
-        await asyncio.to_thread(methods[kind], term.strip())
+        if kind == 'cache':
+            # 删除自动词条 = 同时拉黑，避免错误释义被下次搜索自动写回
+            await asyncio.to_thread(db.delete_cache_and_block, term)
+            return {'deleted': term}
+        methods = {'manual': db.delete_manual, 'miss': db.delete_miss, 'block': db.remove_blocklist}
+        if kind not in methods:
+            raise ValueError('请选择有效词条')
+        await asyncio.to_thread(methods[kind], term)
         return {'deleted': term}

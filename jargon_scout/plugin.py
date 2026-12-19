@@ -67,6 +67,10 @@ class SearchConfig(PluginConfigBase):
     max_candidates_per_message: int = Field(default=3, ge=1, le=6, description="单条消息最多抽取候选词数")
     search_max_results: int = Field(default=3, ge=1, le=10, description="单次搜索返回结果数")
     miss_max_retries: int = Field(default=3, ge=1, le=10, description="搜不到时最多重试次数，超过后不再搜")
+    min_meaning_length: int = Field(
+        default=20, ge=0, le=200,
+        description="搜索释义最短字符数，低于此长度视为低置信结果，不入库（0 表示不过滤）",
+    )
     use_host_web_search: bool = Field(
         default=True,
         description="优先调用宿主统一联网（需在模型配置-功能分配中配置），关闭则只用 Bing 备用抓取",
@@ -371,6 +375,10 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
             if entry is not None:
                 results.append({"term": entry.term, "meaning": entry.meaning, "source": entry.source})
                 continue
+            if db.is_blocklisted(term):
+                # 被拉黑的词：不再搜索，也不自动录入
+                results.append({"term": term, "meaning": None, "source": "已拉黑"})
+                continue
             if db.get_miss_count(term) >= cfg.search.miss_max_retries:
                 results.append({"term": term, "meaning": None, "source": "未命中"})
                 continue
@@ -424,6 +432,18 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
         output = task.result()
         if output:
             meaning, source = output
+            # 低置信过滤：释义过短（如只有几个字的标题党摘要）不入库
+            cfg: JargonScoutConfig = self.config  # type: ignore[assignment]
+            threshold = cfg.search.min_meaning_length
+            if threshold and len(meaning.strip()) < threshold:
+                self.ctx.logger.info(
+                    "梗词侦察兵：%s 的搜索释义过短（%d 字 < %d），视为低置信不入库",
+                    term, len(meaning.strip()), threshold,
+                )
+                db.record_miss(term)
+                return None
+            if db.is_blocklisted(term):
+                return None
             db.save_cache(term, meaning, source=source)
             return meaning, source
         db.record_miss(term)

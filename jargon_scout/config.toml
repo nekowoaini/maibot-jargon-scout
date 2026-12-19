@@ -16,6 +16,8 @@ max_candidates_per_message = 3
 search_max_results = 3
 # 搜不到时最多重试次数，超过后标记并跳过
 miss_max_retries = 3
+# 搜索释义最短字符数：低于此长度的摘要视为低置信结果，不入库（0 表示不过滤）
+min_meaning_length = 20
 # 是否优先调用宿主统一联网（web.search），关闭则直接用 Bing 备用抓取
 use_host_web_search = true
 
