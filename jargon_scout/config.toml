@@ -5,7 +5,11 @@ config_version = "0.1.2"
 [scope]
 # 默认只在私聊开启；群聊白名单填 session_id，留空则不开启
 private_enabled = true
-group_session_ids = []
+group_session_ids = [
+    "qq_group_1126537265",
+    "qq_group_413830955",
+    "qq_group_1014896761",
+]
 
 [search]
 # 超时秒数（整体预算，分类+搜索并行）
