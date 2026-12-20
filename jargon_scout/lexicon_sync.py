@@ -21,6 +21,10 @@ SYNC_SOURCE = "chinese-meme-dict"
 
 DEFAULT_SOURCES: List[str] = [
     "https://cdn.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
+    # jsDelivr 多 CDN 端点镜像：主域被网络干扰时往往仍可达（2026-12 实测 fastly/gcore/testingcf 可用）
+    "https://fastly.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
+    "https://gcore.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
+    "https://testingcf.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
     "https://raw.githubusercontent.com/re-skylar/chinese-meme-dict/main/data/memes.json",
 ]
 

@@ -36,6 +36,9 @@ max_terms = 15000
 # 词源 URL 列表，按顺序尝试，任一成功即用
 sources = [
     "https://cdn.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
+    "https://fastly.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
+    "https://gcore.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
+    "https://testingcf.jsdelivr.net/gh/re-skylar/chinese-meme-dict@main/data/memes.json",
     "https://raw.githubusercontent.com/re-skylar/chinese-meme-dict/main/data/memes.json",
 ]
 

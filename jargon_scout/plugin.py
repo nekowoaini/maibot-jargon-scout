@@ -201,7 +201,8 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
         self._sync_task = asyncio.create_task(self._sync_loop(cfg.sync))
 
     async def _sync_loop(self, sync_cfg: SyncConfig) -> None:
-        """后台定期同步外部词库；失败退避 5 分钟重试，不影响主流程。"""
+        """后台定期同步外部词库；失败按递增退避重试（5→15→30→60 分钟，封顶 6 小时），不影响主流程。"""
+        backoff_minutes = 5
         while True:
             try:
                 pairs, notice, used_url = await asyncio.to_thread(
@@ -218,12 +219,16 @@ class JargonScoutPlugin(WebMixin, MaiBotPlugin):
                     "梗词库同步完成：新增/更新 %d 条，共 %d 条（来源：%s）",
                     written, total, used_url,
                 )
+                backoff_minutes = 5
                 await asyncio.sleep(max(1, sync_cfg.interval_hours) * 3600)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                self.ctx.logger.warning("梗词库同步失败，5 分钟后重试: %s", exc)
-                await asyncio.sleep(300)
+                self.ctx.logger.warning(
+                    "梗词库同步失败，%d 分钟后重试: %s", backoff_minutes, exc
+                )
+                await asyncio.sleep(backoff_minutes * 60)
+                backoff_minutes = min(backoff_minutes * 3, 360)
 
     # ── 核心 Hook ─────────────────────────────────────────────────────────────
 
