@@ -28,6 +28,7 @@
   "plugin_type": "chat",
   "capabilities": [
     "web.search",
+    "llm.generate",
     "chat.get_all_streams"
   ],
   "i18n": {
