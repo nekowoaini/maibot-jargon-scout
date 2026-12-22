@@ -2,8 +2,8 @@
   "manifest_version": 2,
   "id": "github.nekowoaini.maibot-jargon-scout",
   "version": "0.1.3",
-  "name": "梗词侦察兵",
-  "description": "在 Planner 请求前扫描消息，自动搜索陌生梗、缩写和网络新词，将查证结果注入上下文，避免 LLM 凭猜测回复。带本地词库缓存，搜过的词不重搜。",
+  "name": "梗百科",
+  "description": "让麦麦秒懂群聊里的梗、缩写和网络热词：Planner 发请求前自动扫描新词，联网查证后把释义注入上下文，避免模型凭字面瞎猜；内置 1 万+ 词条本地词库并自动同步，查过的词不重搜，WebUI 可管理词库与人工纠错。",
   "author": {
     "name": "秋刀鱼",
     "url": "https://github.com/nekowoaini"

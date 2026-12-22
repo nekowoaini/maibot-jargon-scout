@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
-  "workspace_title": "梗词侦察兵",
+  "workspace_title": "梗百科",
   "pages": [{
     "id": "overview",
-    "title": "梗词侦察兵",
+    "title": "梗百科",
     "description": "查找词条，点击一行查看来源、校验状态，可人工改判或删除。要纠正词义或补录未命中词，在下方填写同名手动词条。",
     "icon": "database",
     "auto_refresh": true,
