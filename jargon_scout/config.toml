@@ -8,8 +8,8 @@ private_enabled = true
 group_session_ids = []
 
 [search]
-# 超时秒数（整体预算，分类+搜索并行）
-timeout_seconds = 1.0
+# 前台在线等待预算秒数；超时词转后台继续搜，搜完自动落库并回填本轮回复模型
+timeout_seconds = 5.0
 # 单条消息最多抽取候选词数量
 max_candidates_per_message = 3
 # 单次搜索返回结果数
@@ -48,8 +48,8 @@ sources = [
 enabled = true
 # LLM 单次最多挑出的候选词数
 max_terms = 3
-# LLM 调用超时（秒），超时则本轮放弃
-timeout_seconds = 3.0
+# LLM 调用超时（秒），超时则本轮放弃；插件内部硬上限同为 4 秒
+timeout_seconds = 4.0
 # 同一会话两次 LLM 兜底的最小间隔（秒），控制开销
 cooldown_seconds = 30
 # 使用的模型/任务名，留空用宿主默认任务
@@ -60,6 +60,6 @@ model = ""
 # 每个新词多一次 LLM 调用；校验结果在 WebUI 词库页可见，人工可改判（通过/存疑）
 enabled = false
 # 校验 LLM 调用超时（秒），超时按未校验入库
-timeout_seconds = 3.0
+timeout_seconds = 6.0
 # 校验使用的模型/任务名，留空用宿主默认任务
 model = ""

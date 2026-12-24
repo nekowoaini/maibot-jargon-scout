@@ -58,6 +58,11 @@ class SearchTests(IsolatedAsyncioTestCase):
         self.assertIsNone(await self.run_search())
         self.open.assert_not_called()
 
+    async def test_capability_error_falls_back_to_bing(self):
+        self.host.side_effect = RuntimeError('[E_CAPABILITY_FAILED] url 必须是无用户名和密码的 HTTP(S) 地址')
+        self.assertEqual(await self.run_search(), ('YYDS,即“永远的神”', 'Bing'))
+        self.assertTrue(self.open.called)
+
     async def test_timeout(self):
         async def slow(*args, **kwargs):
             await asyncio.sleep(1)

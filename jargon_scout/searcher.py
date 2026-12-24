@@ -79,16 +79,24 @@ async def search_term(plugin: MaiBotPlugin, term: str, timeout: float, use_host:
             try:
                 result = await plugin.ctx.web.search(f'{term} 是什么梗 什么意思', max_results=max_results)
             except RuntimeError as error:
-                if str(error).strip() not in _DISABLED:
+                msg = str(error).strip()
+                # 仅「未启用」或宿主搜索源 URL 被 capability 拒绝（E_CAPABILITY_FAILED，重试宿主也必败）时降级 Bing；
+                # 认证失败、超时、网络错误等仍原样抛出，保留根因。
+                if msg not in _DISABLED and 'E_CAPABILITY_FAILED' not in msg:
                     raise
+                try:
+                    plugin.ctx.logger.warning('梗词侦察兵宿主联网不可用，改用 Bing 兜底 %s: %s', term, error)
+                except Exception:
+                    pass
             else:
                 if not isinstance(result, dict) or not isinstance(result.get('results'), list):
                     raise ValueError('宿主联网返回格式异常')
                 for item in result['results'][:max_results]:
-                    url = item['url']
+                    url = item.get('url') or ''
                     parts = urlsplit(url)
                     if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password:
-                        raise ValueError('宿主联网返回无效来源')
+                        # 单条来源 url 不合法只跳过该条，不废弃整批结果
+                        continue
                     for key in ('snippet', 'summary'):
                         meaning = _meaning(term, item.get(key) or '')
                         if meaning:

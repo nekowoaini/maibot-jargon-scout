@@ -5,6 +5,7 @@
   2. 英文缩写 / 大小写混写 / 中英混搭里的 ASCII 词元，如 PUA、yyds、ikun、TikTok
   3. "v我50" 这类字母+中文+数字的混搭模式
   4. 被引号包裹的词
+  5. 纯数字梗（91、666、6969、676767 等）：仅在前 4 步未抽满时补位，排除年份/时间/日期/小数
 """
 
 from __future__ import annotations
@@ -30,6 +31,10 @@ _RE_LETTER_ZH_DIGIT = re.compile(r'[A-Za-z][\u4e00-\u9fff]{1,2}\d{1,4}')
 
 # 引号包裹的词
 _RE_QUOTED = re.compile(r'[「『“"]([^」』”"]{1,12})[」』”"]')
+
+# 纯数字梗：2-8 位、两侧不紧贴字母数字（时间/日期/小数相邻符号在下方二次过滤）
+_RE_DIGIT_TOKEN = re.compile(r'(?<![0-9A-Za-z_])\d{2,8}(?![0-9A-Za-z_])')
+_DIGIT_ADJACENT_STOP = {":", ".", "-", "/", "%"}
 
 _STOP_WORDS: set[str] = {
     "the", "is", "in", "it", "at", "to", "of", "on", "and", "or",
@@ -113,6 +118,22 @@ def extract_candidates(
         is_seed = lower in _KNOWN_JARGON_SEEDS
         if is_upper or is_mixed or is_seed:
             add(w)
+        if len(results) >= max_count:
+            return results
+
+    # 5. 纯数字梗补位（91 / 666 / 6969 / 676767 等）
+    for m in _RE_DIGIT_TOKEN.finditer(text):
+        w = m.group()
+        if len(w) == 4 and 1900 <= int(w) <= 2099:
+            continue
+        start, end = m.start(), m.end()
+        pre = text[start - 1] if start > 0 else ""
+        post = text[end] if end < len(text) else ""
+        if pre in _DIGIT_ADJACENT_STOP or post in _DIGIT_ADJACENT_STOP:
+            continue
+        if any(w in existing for existing in results):
+            continue
+        add(w)
         if len(results) >= max_count:
             return results
 

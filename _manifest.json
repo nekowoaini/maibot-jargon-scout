@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
   "id": "github.nekowoaini.maibot-jargon-scout",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "name": "梗百科",
-  "description": "让麦麦秒懂群聊里的梗、缩写和网络热词：Planner 发请求前自动扫描新词，联网查证后把释义注入上下文，避免模型凭字面瞎猜；内置 1 万+ 词条本地词库并自动同步，查过的词不重搜，WebUI 可管理词库与人工纠错。",
+  "description": "让麦麦秒懂群聊里的梗、缩写和网络热词：自动扫描陌生梗词并联网查证，词义作为外部参考同步直达规划模型与回复模型，慢搜索后台自动落库回填；内置 1 万+ 词条本地词库并自动同步，WebUI 可管理词库与人工纠错。",
   "author": {
     "name": "秋刀鱼",
     "url": "https://github.com/nekowoaini"
