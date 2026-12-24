@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "id": "github.nekowoaini.maibot-jargon-scout",
-  "version": "0.1.5",
-  "name": "梗百科",
+  "version": "0.1.6",
+  "name": "梗词侦察兵",
   "description": "让麦麦秒懂群聊里的梗、缩写和网络热词：自动扫描陌生梗词并联网查证，词义作为外部参考同步直达规划模型与回复模型，慢搜索后台自动落库回填；内置 1 万+ 词条本地词库并自动同步，WebUI 可管理词库与人工纠错。",
   "author": {
     "name": "秋刀鱼",

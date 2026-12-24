@@ -1,85 +1,383 @@
 {
   "schema_version": 2,
-  "workspace_title": "梗百科",
-  "pages": [{
-    "id": "overview",
-    "title": "梗百科",
-    "description": "查找词条，点击一行查看来源、校验状态，可人工改判或删除。要纠正词义或补录未命中词，在下方填写同名手动词条。",
-    "icon": "database",
-    "auto_refresh": true,
-    "queries": {
-      "book": {"api": "webui_list", "version": "1", "parameters": {
-        "keyword": {"type": "string", "max_length": 100},
-        "kind": {"type": "string", "choices": ["all", "cache", "cache_search", "cache_sync", "manual", "miss", "block"]},
-        "page": {"type": "integer", "minimum": 1}
-      }}
-    },
-    "actions": {
-      "save": {"api": "webui_save_manual", "version": "1", "parameters": {
-        "term": {"type": "string", "required": true, "max_length": 100},
-        "meaning": {"type": "string", "required": true, "max_length": 500},
-        "note": {"type": "string", "max_length": 200}
-      }, "confirmation": "保存为手动词条？同名手动释义将被替换，未命中记录会清除，已有自动释义保留但不优先使用。"},
-      "approve": {"api": "webui_review_approve", "version": "1", "parameters": {
-        "term": {"type": "string", "required": true, "max_length": 100}
-      }, "arguments": {
-        "term": {"scope": "selection", "source": "row", "field": "term"}
-      }, "confirmation": "人工确认该词条有效？确认后可正常注入使用。"},
-      "reject": {"api": "webui_review_reject", "version": "1", "parameters": {
-        "term": {"type": "string", "required": true, "max_length": 100}
-      }, "arguments": {
-        "term": {"scope": "selection", "source": "row", "field": "term"}
-      }, "confirmation": "人工判为存疑？判存疑后该词条不再注入回复（可在详情里重新确认通过）。"},
-      "remove": {"api": "webui_delete", "version": "1", "parameters": {
-        "term": {"type": "string", "required": true, "max_length": 100},
-        "kind": {"type": "string", "required": true, "choices": ["cache", "manual", "miss", "block"]}
-      }, "arguments": {
-        "term": {"scope": "selection", "source": "row", "field": "term"},
-        "kind": {"scope": "selection", "source": "row", "field": "kind"}
-      }, "confirmation": "删除这条记录？只影响选中分类。删除\"自动\"词条会同时拉黑（之后不再自动录入）；删除\"拉黑\"词条即解除拉黑。"}
-    },
-    "content": [
-      {"type": "grid", "columns": 4, "children": [
-        {"type": "stat", "label": "搜索收录", "value": {"source": "book", "field": "cache_search"}},
-        {"type": "stat", "label": "同步词库", "value": {"source": "book", "field": "cache_sync"}},
-        {"type": "stat", "label": "未命中", "value": {"source": "book", "field": "miss"}},
-        {"type": "stat", "label": "手动词条", "value": {"source": "book", "field": "manual"}}
-      ]},
-      {"type": "grid", "columns": 2, "children": [
-        {"type": "stat", "label": "拉黑", "value": {"source": "book", "field": "block"}}
-      ]},
-      {"type": "grid", "columns": 2, "children": [
-        {"type": "input", "name": "keyword", "label": "搜索词或释义", "value": ""},
-        {"type": "select", "name": "kind", "label": "词库分类", "value": "all", "options": [
-          {"label": "全部", "value": "all"}, {"label": "自动收录", "value": "cache"},
-          {"label": "自动·搜索", "value": "cache_search"}, {"label": "自动·同步", "value": "cache_sync"},
-          {"label": "未命中", "value": "miss"}, {"label": "手动词条", "value": "manual"},
-          {"label": "拉黑", "value": "block"}
-        ]}
-      ]},
-      {"type": "table", "value": {"source": "book", "field": "rows"}, "selection": "row", "detail": "details", "columns": [
-        {"field": "term", "label": "词"}, {"field": "label", "label": "分类"},
-        {"field": "meaning", "label": "释义"}, {"field": "review_label", "label": "校验"},
-        {"field": "info", "label": "状态"}
-      ]},
-      {"type": "pagination", "name": "page", "value": {"source": "book", "field": "paging"}},
-      {"type": "dialog", "name": "details", "label": "词条详情", "children": [
-        {"type": "text", "label": "词", "value": {"scope": "selection", "source": "row", "field": "term"}},
-        {"type": "text", "label": "分类", "value": {"scope": "selection", "source": "row", "field": "label"}},
-        {"type": "text", "label": "释义", "value": {"scope": "selection", "source": "row", "field": "meaning"}},
-        {"type": "text", "label": "校验状态", "value": {"scope": "selection", "source": "row", "field": "review_label"}},
-        {"type": "text", "label": "校验说明", "value": {"scope": "selection", "source": "row", "field": "review_note"}},
-        {"type": "text", "label": "来源或备注", "value": {"scope": "selection", "source": "row", "field": "note"}},
-        {"type": "button", "label": "人工确认通过", "action": "approve"},
-        {"type": "button", "label": "人工判为存疑", "action": "reject"},
-        {"type": "button", "label": "删除此记录", "action": "remove", "variant": "danger"}
-      ]},
-      {"type": "card", "label": "新增或修改手动词条", "children": [
-        {"type": "input", "name": "term", "label": "词（修改时填写原词）", "value": ""},
-        {"type": "input", "name": "meaning", "label": "释义（可注明适用语境）", "value": ""},
-        {"type": "input", "name": "note", "label": "备注（可选）", "value": ""},
-        {"type": "button", "label": "保存手动词条", "action": "save"}
-      ]}
-    ]
-  }]
+  "workspace_title": "梗词侦察兵",
+  "pages": [
+    {
+      "id": "overview",
+      "title": "梗词侦察兵",
+      "description": "查找词条，点击一行查看来源、校验状态，可人工改判或删除。要纠正词义或补录未命中词，在下方填写同名手动词条。",
+      "icon": "database",
+      "auto_refresh": true,
+      "queries": {
+        "book": {
+          "api": "webui_list",
+          "version": "1",
+          "parameters": {
+            "keyword": {
+              "type": "string",
+              "max_length": 100
+            },
+            "kind": {
+              "type": "string",
+              "choices": [
+                "all",
+                "cache",
+                "cache_search",
+                "cache_sync",
+                "manual",
+                "miss",
+                "block"
+              ]
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      },
+      "actions": {
+        "save": {
+          "api": "webui_save_manual",
+          "version": "1",
+          "parameters": {
+            "term": {
+              "type": "string",
+              "required": true,
+              "max_length": 100
+            },
+            "meaning": {
+              "type": "string",
+              "required": true,
+              "max_length": 500
+            },
+            "note": {
+              "type": "string",
+              "max_length": 200
+            }
+          },
+          "confirmation": "保存为手动词条？同名手动释义将被替换，未命中记录会清除，已有自动释义保留但不优先使用。"
+        },
+        "approve": {
+          "api": "webui_review_approve",
+          "version": "1",
+          "parameters": {
+            "term": {
+              "type": "string",
+              "required": true,
+              "max_length": 100
+            }
+          },
+          "arguments": {
+            "term": {
+              "scope": "selection",
+              "source": "row",
+              "field": "term"
+            }
+          },
+          "confirmation": "人工确认该词条有效？确认后可正常注入使用。"
+        },
+        "reject": {
+          "api": "webui_review_reject",
+          "version": "1",
+          "parameters": {
+            "term": {
+              "type": "string",
+              "required": true,
+              "max_length": 100
+            }
+          },
+          "arguments": {
+            "term": {
+              "scope": "selection",
+              "source": "row",
+              "field": "term"
+            }
+          },
+          "confirmation": "人工判为存疑？判存疑后该词条不再注入回复（可在详情里重新确认通过）。"
+        },
+        "remove": {
+          "api": "webui_delete",
+          "version": "1",
+          "parameters": {
+            "term": {
+              "type": "string",
+              "required": true,
+              "max_length": 100
+            },
+            "kind": {
+              "type": "string",
+              "required": true,
+              "choices": [
+                "cache",
+                "manual",
+                "miss",
+                "block"
+              ]
+            }
+          },
+          "arguments": {
+            "term": {
+              "scope": "selection",
+              "source": "row",
+              "field": "term"
+            },
+            "kind": {
+              "scope": "selection",
+              "source": "row",
+              "field": "kind"
+            }
+          },
+          "confirmation": "删除这条记录？只影响选中分类。删除\"自动\"词条会同时拉黑（之后不再自动录入）；删除\"拉黑\"词条即解除拉黑。"
+        }
+      },
+      "content": [
+        {
+          "type": "grid",
+          "columns": 4,
+          "children": [
+            {
+              "type": "stat",
+              "label": "搜索收录",
+              "value": {
+                "source": "book",
+                "field": "cache_search"
+              }
+            },
+            {
+              "type": "stat",
+              "label": "同步词库",
+              "value": {
+                "source": "book",
+                "field": "cache_sync"
+              }
+            },
+            {
+              "type": "stat",
+              "label": "未命中",
+              "value": {
+                "source": "book",
+                "field": "miss"
+              }
+            },
+            {
+              "type": "stat",
+              "label": "手动词条",
+              "value": {
+                "source": "book",
+                "field": "manual"
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "children": [
+            {
+              "type": "stat",
+              "label": "拉黑",
+              "value": {
+                "source": "book",
+                "field": "block"
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "children": [
+            {
+              "type": "input",
+              "name": "keyword",
+              "label": "搜索词或释义",
+              "value": ""
+            },
+            {
+              "type": "select",
+              "name": "kind",
+              "label": "词库分类",
+              "value": "all",
+              "options": [
+                {
+                  "label": "全部",
+                  "value": "all"
+                },
+                {
+                  "label": "自动收录",
+                  "value": "cache"
+                },
+                {
+                  "label": "自动·搜索",
+                  "value": "cache_search"
+                },
+                {
+                  "label": "自动·同步",
+                  "value": "cache_sync"
+                },
+                {
+                  "label": "未命中",
+                  "value": "miss"
+                },
+                {
+                  "label": "手动词条",
+                  "value": "manual"
+                },
+                {
+                  "label": "拉黑",
+                  "value": "block"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "value": {
+            "source": "book",
+            "field": "rows"
+          },
+          "selection": "row",
+          "detail": "details",
+          "columns": [
+            {
+              "field": "term",
+              "label": "词"
+            },
+            {
+              "field": "label",
+              "label": "分类"
+            },
+            {
+              "field": "meaning",
+              "label": "释义"
+            },
+            {
+              "field": "review_label",
+              "label": "校验"
+            },
+            {
+              "field": "info",
+              "label": "状态"
+            }
+          ]
+        },
+        {
+          "type": "pagination",
+          "name": "page",
+          "value": {
+            "source": "book",
+            "field": "paging"
+          }
+        },
+        {
+          "type": "dialog",
+          "name": "details",
+          "label": "词条详情",
+          "children": [
+            {
+              "type": "text",
+              "label": "词",
+              "value": {
+                "scope": "selection",
+                "source": "row",
+                "field": "term"
+              }
+            },
+            {
+              "type": "text",
+              "label": "分类",
+              "value": {
+                "scope": "selection",
+                "source": "row",
+                "field": "label"
+              }
+            },
+            {
+              "type": "text",
+              "label": "释义",
+              "value": {
+                "scope": "selection",
+                "source": "row",
+                "field": "meaning"
+              }
+            },
+            {
+              "type": "text",
+              "label": "校验状态",
+              "value": {
+                "scope": "selection",
+                "source": "row",
+                "field": "review_label"
+              }
+            },
+            {
+              "type": "text",
+              "label": "校验说明",
+              "value": {
+                "scope": "selection",
+                "source": "row",
+                "field": "review_note"
+              }
+            },
+            {
+              "type": "text",
+              "label": "来源或备注",
+              "value": {
+                "scope": "selection",
+                "source": "row",
+                "field": "note"
+              }
+            },
+            {
+              "type": "button",
+              "label": "人工确认通过",
+              "action": "approve"
+            },
+            {
+              "type": "button",
+              "label": "人工判为存疑",
+              "action": "reject"
+            },
+            {
+              "type": "button",
+              "label": "删除此记录",
+              "action": "remove",
+              "variant": "danger"
+            }
+          ]
+        },
+        {
+          "type": "card",
+          "label": "新增或修改手动词条",
+          "children": [
+            {
+              "type": "input",
+              "name": "term",
+              "label": "词（修改时填写原词）",
+              "value": ""
+            },
+            {
+              "type": "input",
+              "name": "meaning",
+              "label": "释义（可注明适用语境）",
+              "value": ""
+            },
+            {
+              "type": "input",
+              "name": "note",
+              "label": "备注（可选）",
+              "value": ""
+            },
+            {
+              "type": "button",
+              "label": "保存手动词条",
+              "action": "save"
+            }
+          ]
+        }
+      ]
+    }
+  ]
 }
