@@ -3,7 +3,7 @@
   "id": "github.nekowoaini.maibot-jargon-scout",
   "version": "0.1.6",
   "name": "梗词侦察兵",
-  "description": "让麦麦秒懂群聊里的梗、缩写和网络热词：自动扫描陌生梗词并联网查证，词义作为外部参考同步直达规划模型与回复模型，慢搜索后台自动落库回填；内置 1 万+ 词条本地词库并自动同步，WebUI 可管理词库与人工纠错。",
+  "description": "让麦麦秒懂群里的梗、缩写和网络热词：自动识别陌生词并联网查义，内置 1 万+ 本地词库越用越聪明，支持数字梗、词库可视化管理与人工纠错。",
   "author": {
     "name": "秋刀鱼",
     "url": "https://github.com/nekowoaini"
@@ -40,8 +40,8 @@
   "display": {
     "icon": {
       "type": "lucide",
-      "value": "search",
-      "fallback": "database",
+      "value": "radar",
+      "fallback": "search",
       "background": "#1a1a2e"
     }
   }

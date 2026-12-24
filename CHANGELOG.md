@@ -6,6 +6,7 @@
 
 - **显示名改回「梗词侦察兵」**：`name` 与 WebUI 侧栏标题由「梗百科」改为「梗词侦察兵」，避免与第三方梗百科插件重名混淆；插件 ID（`github.nekowoaini.maibot-jargon-scout`）与本地词库数据目录保持不变，老用户升级词库无缝延续
 - 根目录补充 `CHANGELOG.md`，与 `jargon_scout/CHANGELOG.md` 保持一致，匹配根 `_manifest.json` 的 `changelog` 路径
+- 插件市场介绍文案对齐主流插件风格（突出用户可感知效果，精简至 70 字内），README 增加一句话标语与「插件信息」表并修正麦麦仓库链接笔误，展示图标改为 `radar`
 
 ## 0.1.5
 
